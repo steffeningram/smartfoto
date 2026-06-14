@@ -1,33 +1,54 @@
 name: SmartFoto
+
 options:
   bundleIdPrefix: com.smartfoto
   deploymentTarget:
     macOS: "14.0"
   xcodeVersion: "15.0"
   createIntermediateGroups: true
+  generateEmptyDirectories: true
+
 settings:
-  SWIFT_VERSION: "5.9"
-packages: {}
+  base:
+    SWIFT_VERSION: "5.9"
+    MACOSX_DEPLOYMENT_TARGET: "14.0"
+
 targets:
   SmartFoto:
     type: application
     platform: macOS
+    deploymentTarget: "14.0"
     sources:
-      - SmartFoto
+      - path: SmartFoto
+        excludes:
+          - "**/*.md"
+          - "Resources/**"
+    resources:
+      - path: SmartFoto/Resources
+    info:
+      path: SmartFoto/Info.plist
     settings:
-      INFOPLIST_FILE: SmartFoto/Info.plist
-      PRODUCT_BUNDLE_IDENTIFIER: com.smartfoto.app
-      MACOSX_DEPLOYMENT_TARGET: "14.0"
-      CODE_SIGN_STYLE: Automatic
+      base:
+        PRODUCT_BUNDLE_IDENTIFIER: com.smartfoto.app
+        PRODUCT_NAME: SmartFoto
+        SWIFT_VERSION: "5.9"
+        MACOSX_DEPLOYMENT_TARGET: "14.0"
+        INFOPLIST_FILE: SmartFoto/Info.plist
+        CODE_SIGN_STYLE: Automatic
     dependencies: []
+
   SmartFotoTests:
     type: bundle.unit-test
     platform: macOS
+    deploymentTarget: "14.0"
     sources:
-      - SmartFotoTests
+      - path: SmartFotoTests
     settings:
-      PRODUCT_BUNDLE_IDENTIFIER: com.smartfoto.tests
-      TEST_HOST: $(BUILT_PRODUCTS_DIR)/SmartFoto.app/Contents/MacOS/SmartFoto
-      BUNDLE_LOADER: $(TEST_HOST)
+      base:
+        PRODUCT_BUNDLE_IDENTIFIER: com.smartfoto.tests
+        SWIFT_VERSION: "5.9"
+        MACOSX_DEPLOYMENT_TARGET: "14.0"
+        TEST_HOST: $(BUILT_PRODUCTS_DIR)/SmartFoto.app/Contents/MacOS/SmartFoto
+        BUNDLE_LOADER: $(TEST_HOST)
     dependencies:
       - target: SmartFoto
