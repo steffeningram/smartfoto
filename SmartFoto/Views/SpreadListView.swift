@@ -1,14 +1,19 @@
 import SwiftUI
 
-/// Lists all spreads in the book and lets the user add, remove, or
-/// duplicate them. Also shows a live page-count badge with a validity indicator.
+// MARK: - SpreadListView
+
+/// Lists all spreads in the book and lets the user add, remove, or duplicate
+/// them. Also shows a live page-count badge with a validity indicator.
 ///
-/// // TODO: M4 — tapping a spread selects it for SpreadCanvasView display
+/// `selectedSpreadIndex` is passed in from `ProjectWindow` so the canvas and
+/// the inspector are both driven by the same selection.
 struct SpreadListView: View {
 
     @Binding var document: SmartFotoDocument
 
-    @State private var selectedSpreadID: UUID?
+    /// The index of the selected spread within `document.project.spreads`.
+    /// `nil` means nothing is selected.
+    @Binding var selectedSpreadIndex: Int?
 
     // MARK: - Computed
 
@@ -19,6 +24,12 @@ struct SpreadListView: View {
     private var interiorPageCount: Int    { interiorSpreads.count * 2 }
     private var pageCountIsValid: Bool    { spec.isValidPageCount(interiorPageCount) }
 
+    /// The UUID of the currently selected spread (or nil).
+    private var selectedSpreadID: UUID? {
+        guard let idx = selectedSpreadIndex, idx < spreads.count else { return nil }
+        return spreads[idx].id
+    }
+
     // MARK: - Body
 
     var body: some View {
@@ -26,7 +37,17 @@ struct SpreadListView: View {
             pageCountBadge
             Divider()
 
-            List(selection: $selectedSpreadID) {
+            List(selection: Binding(
+                get: { selectedSpreadID },
+                set: { newID in
+                    if let id = newID,
+                       let idx = spreads.firstIndex(where: { $0.id == id }) {
+                        selectedSpreadIndex = idx
+                    } else {
+                        selectedSpreadIndex = nil
+                    }
+                }
+            )) {
                 ForEach(Array(spreads.enumerated()), id: \.element.id) { index, spread in
                     spreadRow(spread: spread, index: index)
                         .tag(spread.id)
@@ -49,7 +70,7 @@ struct SpreadListView: View {
                     Label("Duplicate Spread", systemImage: "doc.on.doc")
                 }
                 .help("Duplicate selected spread")
-                .disabled(selectedSpreadID == nil)
+                .disabled(selectedSpreadIndex == nil)
 
                 Button(role: .destructive) {
                     deleteSelectedSpread()
@@ -61,7 +82,6 @@ struct SpreadListView: View {
             }
         }
         .navigationTitle("Spreads")
-        // TODO: M4 - Tapping a spread will open it in SpreadCanvasView in the center pane
     }
 
     // MARK: - Subviews
@@ -133,13 +153,13 @@ struct SpreadListView: View {
     private func addSpread() {
         let spread = Spread.makeBlank()
         document.project.spreads.append(spread)
-        selectedSpreadID = spread.id
+        selectedSpreadIndex = document.project.spreads.count - 1
     }
 
     private func duplicateSelectedSpread() {
         guard
-            let id = selectedSpreadID,
-            let idx = spreads.firstIndex(where: { $0.id == id })
+            let idx = selectedSpreadIndex,
+            idx < spreads.count
         else { return }
 
         let original = spreads[idx]
@@ -150,24 +170,31 @@ struct SpreadListView: View {
             rightPage: original.rightPage
         )
         document.project.spreads.insert(copy, at: idx + 1)
-        selectedSpreadID = copy.id
+        selectedSpreadIndex = idx + 1
     }
 
     private func deleteSelectedSpread() {
         guard
-            let id = selectedSpreadID,
-            let idx = document.project.spreads.firstIndex(where: { $0.id == id }),
+            let idx = selectedSpreadIndex,
+            idx < document.project.spreads.count,
             !document.project.spreads[idx].isCover
         else { return }
 
         document.project.spreads.remove(at: idx)
-        selectedSpreadID = nil
+        // Select the spread before it, or the new spread at the same index
+        if idx > 0 {
+            selectedSpreadIndex = idx - 1
+        } else if !document.project.spreads.isEmpty {
+            selectedSpreadIndex = 0
+        } else {
+            selectedSpreadIndex = nil
+        }
     }
 
     private var canDeleteSelected: Bool {
         guard
-            let id = selectedSpreadID,
-            let idx = spreads.firstIndex(where: { $0.id == id })
+            let idx = selectedSpreadIndex,
+            idx < spreads.count
         else { return false }
         return !spreads[idx].isCover && spreads.count > 1
     }

@@ -5,38 +5,43 @@ import SwiftUI
 /// The main editing window for a single SmartFoto document.
 ///
 /// Uses a three-column `NavigationSplitView`:
-/// - **Sidebar** – `PhotoTrayView`: imported assets / import button
-/// - **Content** – `SpreadCanvasView`: the spread currently selected in the spread
-///   list (toggled via toolbar). When no spread is selected a prompt is shown.
-/// - **Detail**  – Right-side inspector stack:
-///     - `SpreadListView` (spread navigator / page count badge)
-///     - `TemplateInspector` (template picker for the active page)
-///     - `BookSetupInspector` (book size / cover / paper / page count)
+/// - **Sidebar**  – `PhotoTrayView`: imported assets / import button
+/// - **Content**  – `SpreadCanvasView`: the spread currently selected in the
+///   inspector. Shows a "select a spread" placeholder when nothing is selected.
+/// - **Detail**   – Stacked inspector:
+///     - `SpreadListView` (spread navigator / page-count badge)
+///     - `TemplateInspector` (layout template picker, only when a spread is open)
+///     - `BookSetupInspector` (book size / cover / paper)
 ///
 /// ### Selection model
-/// - `selectedSpreadIndex: Int?` — which spread drives the canvas.
-/// - `selectedFrameID: UUID?` — which frame within that spread is currently
-///   active for pan/zoom gestures (passed as a binding into `SpreadCanvasView`).
+/// `selectedSpreadIndex: Int?` is owned here and threaded as a `Binding` into
+/// both `SpreadListView` (so clicking a row opens the canvas) and into
+/// `SpreadCanvasView` / `TemplateInspector`. `selectedFrameID: UUID?` tracks
+/// which `PhotoFrame` is active for pan/zoom gestures.
+///
+/// // TODO: M5 — Add toolbar export button wired to PDF/X export pipeline
 struct ProjectWindow: View {
 
     @Binding var document: SmartFotoDocument
 
-    /// Shown on first open when the project has no spreads.
+    /// Shown on first open when the project has no spreads configured.
     @State private var showNewBookSheet: Bool
 
-    /// Index of the spread currently shown in the canvas.
-    /// `nil` when nothing is selected (shows the "select a spread" placeholder).
+    /// Index (into `document.project.spreads`) of the spread shown in the canvas.
     @State private var selectedSpreadIndex: Int? = nil
 
-    /// The UUID of the frame currently selected for pan/zoom interaction.
+    /// UUID of the frame that is currently selected for pan/zoom interaction.
     @State private var selectedFrameID: UUID? = nil
 
     // MARK: - Init
 
     init(document: Binding<SmartFotoDocument>) {
         self._document = document
+        // Show NewBookSheet for brand-new documents that haven't been configured:
+        // they will have the default title "Untitled Book" and no assets yet.
+        let project = document.wrappedValue.project
         _showNewBookSheet = State(
-            initialValue: document.wrappedValue.project.spreads.isEmpty
+            initialValue: project.assets.isEmpty && project.title == "Untitled Book"
         )
     }
 
@@ -48,15 +53,15 @@ struct ProjectWindow: View {
 
     var body: some View {
         NavigationSplitView {
-            // Sidebar: photo tray
+            // Left pane: photo tray
             PhotoTrayView(document: $document)
                 .navigationSplitViewColumnWidth(min: 160, ideal: 200, max: 260)
         } content: {
-            // Centre: spread canvas (or placeholder)
+            // Centre pane: spread canvas (or selection prompt)
             canvasContent
                 .navigationSplitViewColumnWidth(min: 400, ideal: 700)
         } detail: {
-            // Detail: stacked inspectors
+            // Right pane: stacked inspector panels
             inspectorStack
                 .navigationSplitViewColumnWidth(min: 220, ideal: 280, max: 340)
         }
@@ -66,7 +71,7 @@ struct ProjectWindow: View {
         }
     }
 
-    // MARK: - Canvas content
+    // MARK: - Canvas
 
     @ViewBuilder
     private var canvasContent: some View {
@@ -77,7 +82,6 @@ struct ProjectWindow: View {
                 selectedFrameID: $selectedFrameID
             )
         } else {
-            // Placeholder — no spread selected yet
             VStack(spacing: 12) {
                 Spacer()
                 Image(systemName: "rectangle.split.2x1.fill")
@@ -87,9 +91,11 @@ struct ProjectWindow: View {
                     .font(.title3)
                     .foregroundStyle(.secondary)
                     .multilineTextAlignment(.center)
+                    .padding(.horizontal, 32)
                 Spacer()
             }
             .frame(maxWidth: .infinity, maxHeight: .infinity)
+            .background(Color(NSColor.underPageBackgroundColor))
         }
     }
 
@@ -98,28 +104,28 @@ struct ProjectWindow: View {
     @ViewBuilder
     private var inspectorStack: some View {
         ScrollView {
-            VStack(spacing: 0) {
+            LazyVStack(spacing: 0, pinnedViews: []) {
                 // Spread navigator
                 SpreadListView(
                     document: $document,
                     selectedSpreadIndex: $selectedSpreadIndex
                 )
-                .frame(minHeight: 240, maxHeight: 400)
+                .frame(minHeight: 220, maxHeight: 380)
 
                 Divider()
 
-                // Template picker (only when a spread is open)
+                // Template picker — shown only when a spread is open
                 if let idx = selectedSpreadIndex, idx < spreads.count {
                     TemplateInspector(
                         document: $document,
                         spreadIndex: idx
                     )
-                    .frame(minHeight: 280)
+                    .frame(minHeight: 260)
 
                     Divider()
                 }
 
-                // Book-level setup
+                // Book-level settings
                 BookSetupInspector(document: $document)
             }
         }
