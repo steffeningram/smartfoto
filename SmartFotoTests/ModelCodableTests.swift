@@ -15,12 +15,10 @@ final class ModelCodableTests: XCTestCase {
 
         let encoder = JSONEncoder()
         encoder.dateEncodingStrategy = .iso8601
-
         let data = try encoder.encode(original)
 
         let decoder = JSONDecoder()
         decoder.dateDecodingStrategy = .iso8601
-
         let decoded = try decoder.decode(BookProject.self, from: data)
 
         XCTAssertEqual(decoded.id, original.id)
@@ -32,107 +30,203 @@ final class ModelCodableTests: XCTestCase {
         XCTAssertEqual(decoded.schemaVersion, 1)
     }
 
-    // MARK: - 2. BookSpec page count validation
-
-    func testPageCountValidation() {
+    func testBookProjectHasCorrectMinSpreads() {
         let spec = BookSpec(
             blurbSizeID: "standard-portrait-8x10",
             coverType: .softcover,
             paperType: .standard
         )
-
-        // Below minimum
-        XCTAssertFalse(spec.isValidPageCount(19), "19 pages should be invalid (below min 20)")
-
-        // Exactly at minimum
-        XCTAssertTrue(spec.isValidPageCount(20), "20 pages should be valid")
-
-        // Odd – never valid
-        XCTAssertFalse(spec.isValidPageCount(21), "21 pages should be invalid (odd)")
-
-        // Even but still large – valid if within paper max
-        let maxForStandard = spec.maxPages(for: .standard)
-        XCTAssertEqual(maxForStandard, 440)
-        XCTAssertTrue(spec.isValidPageCount(440), "440 pages should be valid for standard paper")
-        XCTAssertFalse(spec.isValidPageCount(442), "442 pages should be invalid (exceeds max)")
+        let project = BookProject.new(spec: spec)
+        let interiorSpreads = project.spreads.filter { !$0.isCover }
+        let interiorPages = interiorSpreads.count * 2
+        XCTAssertGreaterThanOrEqual(interiorPages, BookSpec.minPages,
+                                    "New book must have at least \(BookSpec.minPages) interior pages")
+        XCTAssertTrue(interiorPages.isMultiple(of: 2), "Interior page count must be even")
     }
 
-    // MARK: - 3. LayoutTemplate library
+    func testBookProjectHasCoverSpread() {
+        let spec = BookSpec(
+            blurbSizeID: "standard-portrait-8x10",
+            coverType: .softcover,
+            paperType: .standard
+        )
+        let project = BookProject.new(spec: spec)
+        XCTAssertTrue(project.spreads.first?.isCover == true, "First spread must be cover")
+    }
 
-    func testLayoutTemplateLibrary() {
-        let library = LayoutTemplate.library
-        XCTAssertFalse(library.isEmpty, "Template library should not be empty")
+    // MARK: - 2. BookSpec page count validation
 
-        // All frameRects should be in the [0, 1] range
-        for template in library {
+    func testPageCountValidEvenMinimum() {
+        let spec = BookSpec(
+            blurbSizeID: "standard-portrait-8x10",
+            coverType: .softcover,
+            paperType: .standard
+        )
+        XCTAssertTrue(spec.isValidPageCount(20), "20 pages should be valid")
+        XCTAssertTrue(spec.isValidPageCount(22), "22 pages should be valid")
+        XCTAssertTrue(spec.isValidPageCount(440), "440 pages should be valid for standard paper")
+    }
+
+    func testPageCountInvalidBelowMin() {
+        let spec = BookSpec(
+            blurbSizeID: "standard-portrait-8x10",
+            coverType: .softcover,
+            paperType: .standard
+        )
+        XCTAssertFalse(spec.isValidPageCount(18), "18 pages should be invalid (below min 20)")
+        XCTAssertFalse(spec.isValidPageCount(0),  "0 pages should be invalid")
+    }
+
+    func testPageCountInvalidOdd() {
+        let spec = BookSpec(
+            blurbSizeID: "standard-portrait-8x10",
+            coverType: .softcover,
+            paperType: .standard
+        )
+        XCTAssertFalse(spec.isValidPageCount(21), "21 pages should be invalid (odd)")
+        XCTAssertFalse(spec.isValidPageCount(23), "23 pages should be invalid (odd)")
+    }
+
+    func testPageCountInvalidAboveMax() {
+        let spec = BookSpec(
+            blurbSizeID: "standard-portrait-8x10",
+            coverType: .softcover,
+            paperType: .premiumLustre
+        )
+        // Premium Lustre max is 240 for standard-portrait-8x10
+        XCTAssertFalse(spec.isValidPageCount(242), "242 pages should be invalid (exceeds premiumLustre max of 240)")
+        XCTAssertTrue(spec.isValidPageCount(240),  "240 pages should be valid for premiumLustre")
+    }
+
+    func testPageCountViolationMessages() {
+        let spec = BookSpec(
+            blurbSizeID: "standard-portrait-8x10",
+            coverType: .softcover,
+            paperType: .standard
+        )
+        XCTAssertNil(spec.pageCountViolation(for: 20),  "20 pages should have no violation")
+        XCTAssertNotNil(spec.pageCountViolation(for: 18),  "18 pages should have a violation")
+        XCTAssertNotNil(spec.pageCountViolation(for: 21),  "21 pages should have a violation")
+        XCTAssertNotNil(spec.pageCountViolation(for: 442), "442 pages should have a violation")
+    }
+
+    // MARK: - 3. LayoutTemplate built-in library
+
+    func testBuiltInTemplateFrameRectsNormalized() {
+        for template in LayoutTemplate.builtIn {
             for rect in template.frameRects {
-                XCTAssertGreaterThanOrEqual(rect.minX, 0, "\(template.id): minX out of range")
-                XCTAssertGreaterThanOrEqual(rect.minY, 0, "\(template.id): minY out of range")
-                XCTAssertLessThanOrEqual(rect.maxX, 1, "\(template.id): maxX out of range")
-                XCTAssertLessThanOrEqual(rect.maxY, 1, "\(template.id): maxY out of range")
+                XCTAssertGreaterThanOrEqual(rect.x, 0.0, "\(template.id): rect.x must be >= 0")
+                XCTAssertGreaterThanOrEqual(rect.y, 0.0, "\(template.id): rect.y must be >= 0")
+                XCTAssertLessThanOrEqual(rect.x + rect.width,  1.0 + 1e-9,
+                                          "\(template.id): rect right edge must be <= 1")
+                XCTAssertLessThanOrEqual(rect.y + rect.height, 1.0 + 1e-9,
+                                          "\(template.id): rect bottom edge must be <= 1")
+                XCTAssertGreaterThan(rect.width,  0.0, "\(template.id): rect.width must be > 0")
+                XCTAssertGreaterThan(rect.height, 0.0, "\(template.id): rect.height must be > 0")
             }
         }
+    }
 
-        // "full-bleed-1up" must exist
-        let fullBleed = LayoutTemplate.template(id: "full-bleed-1up")
-        XCTAssertNotNil(fullBleed, "'full-bleed-1up' template must exist")
+    func testBuiltInTemplateCount() {
+        XCTAssertEqual(LayoutTemplate.builtIn.count, 6)
+    }
+
+    func testLayoutTemplateLookup() {
+        let fullBleed = LayoutTemplate.template(for: LayoutTemplate.fullBleedID)
+        XCTAssertNotNil(fullBleed, "Full-bleed template must exist")
         XCTAssertEqual(fullBleed?.frameRects.count, 1)
+    }
+
+    func testLayoutTemplateCodableRoundTrip() throws {
+        let template = LayoutTemplate.builtIn[0]
+        let data = try JSONEncoder().encode(template)
+        let decoded = try JSONDecoder().decode(LayoutTemplate.self, from: data)
+        XCTAssertEqual(decoded.id, template.id)
+        XCTAssertEqual(decoded.frameRects.count, template.frameRects.count)
     }
 
     // MARK: - 4. BlurbCatalog
 
-    func testBlurbCatalogLoadsAndLooksUp() {
+    func testBlurbCatalogLoads() {
         let sizes = BlurbCatalog.shared.sizes
-        XCTAssertFalse(sizes.isEmpty, "BlurbCatalog should load at least one size")
-
-        let portrait = BlurbCatalog.shared.size(id: "standard-portrait-8x10")
-        XCTAssertNotNil(portrait, "standard-portrait-8x10 must be present in the catalog")
-        XCTAssertEqual(portrait?.trimWidthInches, 8.0,
-                       accuracy: 0.001, "Trim width should be 8 inches")
-        XCTAssertEqual(portrait?.trimHeightInches, 10.0,
-                       accuracy: 0.001, "Trim height should be 10 inches")
+        XCTAssertFalse(sizes.isEmpty, "BlurbCatalog must load at least one size")
     }
 
-    // MARK: - 5. Asset DPI calculation
-
-    func testAssetDPICalculation() {
-        let asset = Asset(
-            originalFileName: "test.jpg",
-            relativePath: "test.jpg",
-            thumbnailRelativePath: "test_thumb.jpg",
-            pixelWidth: 3000,
-            pixelHeight: 4000
-        )
-
-        // 3000 px wide in a 10-inch-wide frame → 300 DPI
-        let dpi = asset.dpi(frameWidthInches: 10.0, frameHeightInches: 13.333)
-        XCTAssertEqual(dpi, 300.0, accuracy: 0.01,
-                       "3000 px / 10 in should equal 300 DPI")
-
-        // Guard against zero-dimension frames
-        XCTAssertEqual(asset.dpi(frameWidthInches: 0, frameHeightInches: 10), 0)
-        XCTAssertEqual(asset.dpi(frameWidthInches: 10, frameHeightInches: 0), 0)
+    func testBlurbCatalogLookupByID() {
+        let size = BlurbCatalog.shared.size(for: "standard-portrait-8x10")
+        XCTAssertNotNil(size, "standard-portrait-8x10 must be present in the catalog")
+        XCTAssertEqual(size?.trimWidthInches,  8.0,  accuracy: 0.001)
+        XCTAssertEqual(size?.trimHeightInches, 10.0, accuracy: 0.001)
     }
 
-    // MARK: - 6. BackgroundFill Codable round-trip
-
-    func testBackgroundFillNoneCodable() throws {
-        let original = BackgroundFill.none
-        let data     = try JSONEncoder().encode(original)
-        let decoded  = try JSONDecoder().decode(BackgroundFill.self, from: data)
-        XCTAssertEqual(decoded, .none)
+    func testBlurbCatalogUnknownIDReturnsNil() {
+        XCTAssertNil(BlurbCatalog.shared.size(for: "nonexistent-id"))
     }
 
-    func testBackgroundFillColorCodable() throws {
-        let original = BackgroundFill.color(hex: "#FF5733")
-        let data     = try JSONEncoder().encode(original)
-        let decoded  = try JSONDecoder().decode(BackgroundFill.self, from: data)
-        XCTAssertEqual(decoded, .color(hex: "#FF5733"))
+    func testAllSizesHaveValidBleedAndMargin() {
+        for size in BlurbCatalog.shared.sizes {
+            XCTAssertGreaterThan(size.bleedInches, 0,
+                                  "\(size.id): bleed must be > 0")
+            XCTAssertGreaterThan(size.safeMarginInches, 0,
+                                  "\(size.id): safe margin must be > 0")
+            XCTAssertFalse(size.supportedCoverTypes.isEmpty,
+                           "\(size.id): must support at least one cover type")
+            XCTAssertFalse(size.supportedPaperTypes.isEmpty,
+                           "\(size.id): must support at least one paper type")
+        }
+    }
+
+    // MARK: - 5. BackgroundFill Codable round-trip
+
+    func testBackgroundFillCodableNone() throws {
+        let fill = BackgroundFill.none
+        let data = try JSONEncoder().encode(fill)
+        let decoded = try JSONDecoder().decode(BackgroundFill.self, from: data)
+        XCTAssertEqual(decoded, fill)
+    }
+
+    func testBackgroundFillCodableColor() throws {
+        let fill = BackgroundFill.color(hex: "#FF5500")
+        let data = try JSONEncoder().encode(fill)
+        let decoded = try JSONDecoder().decode(BackgroundFill.self, from: data)
+        XCTAssertEqual(decoded, fill)
     }
 
     func testBackgroundFillWhiteConvenience() throws {
         let data    = try JSONEncoder().encode(BackgroundFill.white)
         let decoded = try JSONDecoder().decode(BackgroundFill.self, from: data)
         XCTAssertEqual(decoded, .color(hex: "#FFFFFF"))
+    }
+
+    // MARK: - 6. Asset placedDPI calculation
+
+    func testAssetPlacedDPI() {
+        let asset = Asset(
+            id: UUID(),
+            originalFileName: "test.jpg",
+            relativePath: "test.jpg",
+            thumbnailRelativePath: "test_thumb.jpg",
+            pixelWidth: 3000,
+            pixelHeight: 2000,
+            captureDate: nil
+        )
+        // 3000px wide placed in 10-inch-wide frame = 300 DPI
+        let dpi = asset.placedDPI(frameWidthInches: 10.0, frameHeightInches: 6.67)
+        XCTAssertNotNil(dpi)
+        XCTAssertEqual(dpi!, 300.0, accuracy: 1.0)
+    }
+
+    func testAssetPlacedDPIZeroFrameReturnsNil() {
+        let asset = Asset(
+            id: UUID(),
+            originalFileName: "test.jpg",
+            relativePath: "test.jpg",
+            thumbnailRelativePath: "test_thumb.jpg",
+            pixelWidth: 3000,
+            pixelHeight: 2000,
+            captureDate: nil
+        )
+        XCTAssertNil(asset.placedDPI(frameWidthInches: 0, frameHeightInches: 6))
+        XCTAssertNil(asset.placedDPI(frameWidthInches: 10, frameHeightInches: 0))
     }
 }

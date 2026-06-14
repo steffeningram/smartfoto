@@ -9,7 +9,7 @@ struct Asset: Codable, Identifiable {
 
     // MARK: - Properties
 
-    var id: UUID
+    let id: UUID
     /// The original file name as imported (e.g. `"IMG_1234.jpg"`).
     var originalFileName: String
     /// Path relative to the `Assets/` directory inside the package.
@@ -48,11 +48,11 @@ struct Asset: Codable, Identifiable {
     /// - Parameters:
     ///   - frameWidthInches:  The print width of the frame in inches.
     ///   - frameHeightInches: The print height of the frame in inches.
-    /// - Returns: The lower of the horizontal and vertical DPI values.
+    /// - Returns: The lower of the horizontal and vertical DPI values, or `nil` if any dimension is zero.
     ///
     /// A DPI of 300 or above is considered press-ready for Blurb books.
-    func dpi(frameWidthInches: Double, frameHeightInches: Double) -> Double {
-        guard frameWidthInches > 0, frameHeightInches > 0 else { return 0 }
+    func placedDPI(frameWidthInches: Double, frameHeightInches: Double) -> Double? {
+        guard frameWidthInches > 0, frameHeightInches > 0 else { return nil }
         let horizontalDPI = Double(pixelWidth) / frameWidthInches
         let verticalDPI   = Double(pixelHeight) / frameHeightInches
         return min(horizontalDPI, verticalDPI)

@@ -4,8 +4,8 @@ import UniformTypeIdentifiers
 /// The sidebar panel that displays imported photo assets and provides
 /// an "Import Photos…" button to add more.
 ///
-/// Assets are shown as a grid of thumbnails (placeholder rectangles for
-/// now, since actual image data lives inside the document package on disk).
+/// Assets are shown as a grid of thumbnails. Thumbnail data is stored in
+/// `document.pendingThumbnailData` keyed by `Asset.thumbnailRelativePath`.
 ///
 /// // TODO: M4 — assets will be droppable onto SpreadCanvasView frames
 struct PhotoTrayView: View {
@@ -13,8 +13,6 @@ struct PhotoTrayView: View {
     @Binding var document: SmartFotoDocument
 
     @State private var isImporting = false
-    @State private var importError: Error?
-    @State private var showImportError = false
 
     private let columns = [
         GridItem(.adaptive(minimum: 72, maximum: 120), spacing: 8)
@@ -53,12 +51,7 @@ struct PhotoTrayView: View {
             allowedContentTypes: [.image],
             allowsMultipleSelection: true
         ) { result in
-            handleImportResult(result)
-        }
-        .alert("Import Error", isPresented: $showImportError, presenting: importError) { _ in
-            Button("OK", role: .cancel) {}
-        } message: { error in
-            Text(error.localizedDescription)
+            handleImport(result: result)
         }
     }
 
@@ -70,11 +63,13 @@ struct PhotoTrayView: View {
             Image(systemName: "photo.on.rectangle.angled")
                 .font(.system(size: 40))
                 .foregroundStyle(.secondary)
-            Text("No photos yet")
+            Text("Import photos to get started")
+                .font(.caption)
                 .foregroundStyle(.secondary)
             Button("Import Photos…") {
                 isImporting = true
             }
+            .buttonStyle(.borderedProminent)
             Spacer()
         }
         .frame(maxWidth: .infinity)
@@ -85,66 +80,63 @@ struct PhotoTrayView: View {
         ScrollView {
             LazyVGrid(columns: columns, spacing: 8) {
                 ForEach(document.project.assets) { asset in
-                    assetThumbnail(for: asset)
+                    AssetThumbnailView(asset: asset, document: $document)
                 }
             }
             .padding(8)
         }
     }
 
-    private func assetThumbnail(for asset: Asset) -> some View {
+    // MARK: - Import Handling
+
+    private func handleImport(result: Result<[URL], Error>) {
+        guard case .success(let urls) = result else { return }
+        let importResult = AssetImporter.importAssets(from: urls)
+        document.project.assets.append(contentsOf: importResult.assets)
+        document.pendingAssetData.merge(importResult.assetData) { _, new in new }
+        document.pendingThumbnailData.merge(importResult.thumbnailData) { _, new in new }
+    }
+}
+
+// MARK: - AssetThumbnailView
+
+struct AssetThumbnailView: View {
+    let asset: Asset
+    @Binding var document: SmartFotoDocument
+
+    var thumbnail: NSImage? {
+        guard let data = document.pendingThumbnailData[asset.thumbnailRelativePath] else { return nil }
+        return NSImage(data: data)
+    }
+
+    var body: some View {
         VStack(spacing: 4) {
-            // Placeholder rectangle — real thumbnail is inside the document package.
-            // TODO: M4 — load thumbnail data from the document package FileWrapper.
-            Rectangle()
-                .fill(Color.secondary.opacity(0.25))
-                .aspectRatio(1, contentMode: .fit)
-                .overlay(
-                    Image(systemName: "photo")
-                        .foregroundStyle(.secondary)
-                )
-                .cornerRadius(4)
-                .onDrag {
-                    // Provide the asset UUID string so canvas frames can accept drops.
-                    let provider = NSItemProvider()
-                    provider.registerDataRepresentation(
-                        forTypeIdentifier: UTType.plainText.identifier,
-                        visibility: .all
-                    ) { completion in
-                        let data = asset.id.uuidString.data(using: .utf8)
-                        completion(data, nil)
-                        return nil
-                    }
-                    return provider
+            Group {
+                if let img = thumbnail {
+                    Image(nsImage: img)
+                        .resizable()
+                        .aspectRatio(contentMode: .fill)
+                } else {
+                    Rectangle()
+                        .fill(Color.secondary.opacity(0.2))
+                        .overlay {
+                            Image(systemName: "photo")
+                                .foregroundStyle(.secondary)
+                        }
                 }
+            }
+            .frame(width: 80, height: 80)
+            .clipped()
+            .cornerRadius(4)
+            // Make draggable for M4 canvas drop
+            .draggable(asset.id.uuidString)
+            // TODO: M4 - Use NSItemProvider with custom UTType for canvas drop target
 
             Text(asset.originalFileName)
                 .font(.caption2)
                 .lineLimit(1)
                 .truncationMode(.middle)
                 .foregroundStyle(.secondary)
-        }
-    }
-
-    // MARK: - Import Handling
-
-    private func handleImportResult(_ result: Result<[URL], Error>) {
-        switch result {
-        case .failure(let error):
-            importError = error
-            showImportError = true
-
-        case .success(let urls):
-            Task {
-                do {
-                    try await AssetImporter.importAssets(from: urls, into: &document)
-                } catch {
-                    await MainActor.run {
-                        importError = error
-                        showImportError = true
-                    }
-                }
-            }
         }
     }
 }

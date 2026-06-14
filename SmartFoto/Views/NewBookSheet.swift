@@ -17,7 +17,7 @@ struct NewBookSheet: View {
     // MARK: - Init
 
     init(document: Binding<SmartFotoDocument>, isPresented: Binding<Bool>) {
-        self._document   = document
+        self._document    = document
         self._isPresented = isPresented
 
         let existing = document.wrappedValue.project.spec
@@ -31,21 +31,21 @@ struct NewBookSheet: View {
     private var sizes: [BlurbSize] { BlurbCatalog.shared.sizes }
 
     private var supportedCoverTypes: [CoverType] {
-        guard let size = BlurbCatalog.shared.size(id: selectedSizeID) else {
+        guard let size = BlurbCatalog.shared.size(for: selectedSizeID) else {
             return CoverType.allCases
         }
         return CoverType.allCases.filter { size.supportedCoverTypes.contains($0.rawValue) }
     }
 
     private var supportedPaperTypes: [PaperType] {
-        guard let size = BlurbCatalog.shared.size(id: selectedSizeID) else {
+        guard let size = BlurbCatalog.shared.size(for: selectedSizeID) else {
             return PaperType.allCases
         }
         return PaperType.allCases.filter { size.supportedPaperTypes.contains($0.rawValue) }
     }
 
     private var selectedSize: BlurbSize? {
-        BlurbCatalog.shared.size(id: selectedSizeID)
+        BlurbCatalog.shared.size(for: selectedSizeID)
     }
 
     // MARK: - Body

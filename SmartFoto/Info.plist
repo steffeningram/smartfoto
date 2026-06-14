@@ -7,23 +7,31 @@
     <key>CFBundleExecutable</key>
     <string>$(EXECUTABLE_NAME)</string>
     <key>CFBundleIdentifier</key>
-    <string>$(PRODUCT_BUNDLE_IDENTIFIER)</string>
+    <string>com.smartfoto.app</string>
     <key>CFBundleInfoDictionaryVersion</key>
     <string>6.0</string>
     <key>CFBundleName</key>
-    <string>$(PRODUCT_NAME)</string>
+    <string>SmartFoto</string>
+    <key>CFBundleDisplayName</key>
+    <string>SmartFoto</string>
     <key>CFBundlePackageType</key>
     <string>APPL</string>
     <key>CFBundleShortVersionString</key>
-    <string>1.0</string>
+    <string>0.1.0</string>
     <key>CFBundleVersion</key>
     <string>1</string>
+    <key>CFBundleIconName</key>
+    <string>AppIcon</string>
     <key>LSMinimumSystemVersion</key>
     <string>14.0</string>
     <key>NSPrincipalClass</key>
     <string>NSApplication</string>
     <key>NSHumanReadableCopyright</key>
     <string>Copyright © 2024 SmartFoto. All rights reserved.</string>
+    <key>NSSupportsAutomaticTermination</key>
+    <true/>
+    <key>NSSupportsSuddenTermination</key>
+    <true/>
     <key>CFBundleDocumentTypes</key>
     <array>
         <dict>
@@ -31,6 +39,8 @@
             <string>SmartFoto Project</string>
             <key>CFBundleTypeRole</key>
             <string>Editor</string>
+            <key>LSHandlerRank</key>
+            <string>Owner</string>
             <key>LSItemContentTypes</key>
             <array>
                 <string>com.smartfoto.project</string>
@@ -39,8 +49,6 @@
             <array>
                 <string>smartfoto</string>
             </array>
-            <key>LSHandlerRank</key>
-            <string>Owner</string>
         </dict>
     </array>
     <key>UTExportedTypeDeclarations</key>
@@ -53,6 +61,7 @@
             <key>UTTypeConformsTo</key>
             <array>
                 <string>com.apple.package</string>
+                <string>public.data</string>
             </array>
             <key>UTTypeTagSpecification</key>
             <dict>

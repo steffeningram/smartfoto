@@ -91,7 +91,7 @@ struct BookSpec: Codable, Equatable {
 
     // MARK: - Derived Dimensions
 
-    /// Trim size in inches.
+    /// Trim size in inches, looked up from BlurbCatalog.
     var trimSize: CGSize {
         guard let s = BlurbCatalog.shared.size(for: blurbSizeID) else {
             return CGSize(width: 8.0, height: 10.0)

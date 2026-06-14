@@ -5,6 +5,7 @@ import SwiftUI
 /// page count with a validity indicator.
 ///
 /// // TODO: M5 — Export section will appear here with PDF/X export options
+/// // TODO: M4 — Add frame/text element inspector section when canvas selection is active
 struct BookSetupInspector: View {
 
     @Binding var document: SmartFotoDocument
@@ -29,8 +30,10 @@ struct BookSetupInspector: View {
         return PaperType.allCases.filter { size.supportedPaperTypes.contains($0.rawValue) }
     }
 
-    private var totalPageCount: Int { document.project.spreads.count * 2 }
-    private var pageCountIsValid: Bool { spec.isValidPageCount(totalPageCount) }
+    private var interiorPageCount: Int {
+        document.project.spreads.filter { !$0.isCover }.count * 2
+    }
+    private var pageCountIsValid: Bool { spec.isValidPageCount(interiorPageCount) }
 
     // MARK: - Body
 
@@ -64,7 +67,7 @@ struct BookSetupInspector: View {
             Section("Page Count") {
                 HStack {
                     Label(
-                        "\(totalPageCount) pages",
+                        "\(interiorPageCount) interior pages",
                         systemImage: pageCountIsValid
                             ? "checkmark.circle.fill"
                             : "exclamationmark.triangle.fill"
@@ -78,40 +81,29 @@ struct BookSetupInspector: View {
                         .foregroundStyle(.secondary)
                 }
 
-                if !pageCountIsValid {
-                    Text(pageCountHint)
+                if let violation = spec.pageCountViolation(for: interiorPageCount) {
+                    Text(violation)
                         .font(.caption)
                         .foregroundStyle(.orange)
                 }
             }
 
-            // ----- Trim Size -----
-            Section("Trim Size") {
-                HStack {
-                    Text("Width")
-                    Spacer()
-                    Text(String(format: "%.2f″", spec.trimSize.width))
+            // ----- Print Specs -----
+            Section("Print Specs") {
+                LabeledContent("Trim") {
+                    Text(String(format: "%.0f\" × %.0f\"",
+                                spec.trimSize.width,
+                                spec.trimSize.height))
                         .foregroundStyle(.secondary)
                         .monospacedDigit()
                 }
-                HStack {
-                    Text("Height")
-                    Spacer()
-                    Text(String(format: "%.2f″", spec.trimSize.height))
+                LabeledContent("Bleed") {
+                    Text(String(format: "%.3f\"", spec.bleed))
                         .foregroundStyle(.secondary)
                         .monospacedDigit()
                 }
-                HStack {
-                    Text("Bleed")
-                    Spacer()
-                    Text(String(format: "%.3f″", spec.bleed))
-                        .foregroundStyle(.secondary)
-                        .monospacedDigit()
-                }
-                HStack {
-                    Text("Safe margin")
-                    Spacer()
-                    Text(String(format: "%.3f″", spec.safeMargin))
+                LabeledContent("Safe margin") {
+                    Text(String(format: "%.3f\"", spec.safeMargin))
                         .foregroundStyle(.secondary)
                         .monospacedDigit()
                 }
@@ -132,18 +124,5 @@ struct BookSetupInspector: View {
         if !supportedPaperTypes.contains(spec.paperType) {
             document.project.spec.paperType = supportedPaperTypes.first ?? .standard
         }
-    }
-
-    private var pageCountHint: String {
-        let min = BookSpec.minPages
-        let max = spec.maxPages()
-        if totalPageCount < min {
-            return "Add \(min - totalPageCount) more page(s) to meet the minimum."
-        } else if totalPageCount > max {
-            return "Remove \(totalPageCount - max) page(s) to stay within the maximum."
-        } else if totalPageCount % 2 != 0 {
-            return "Page count must be an even number."
-        }
-        return ""
     }
 }

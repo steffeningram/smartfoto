@@ -15,8 +15,9 @@ struct SpreadListView: View {
     private var spreads: [Spread] { document.project.spreads }
     private var spec: BookSpec    { document.project.spec }
 
-    private var totalPageCount: Int { spreads.count * 2 }
-    private var pageCountIsValid: Bool { spec.isValidPageCount(totalPageCount) }
+    private var interiorSpreads: [Spread] { spreads.filter { !$0.isCover } }
+    private var interiorPageCount: Int    { interiorSpreads.count * 2 }
+    private var pageCountIsValid: Bool    { spec.isValidPageCount(interiorPageCount) }
 
     // MARK: - Body
 
@@ -60,6 +61,7 @@ struct SpreadListView: View {
             }
         }
         .navigationTitle("Spreads")
+        // TODO: M4 - Tapping a spread will open it in SpreadCanvasView in the center pane
     }
 
     // MARK: - Subviews
@@ -69,12 +71,12 @@ struct SpreadListView: View {
             Image(systemName: pageCountIsValid ? "checkmark.circle.fill" : "exclamationmark.triangle.fill")
                 .foregroundStyle(pageCountIsValid ? .green : .orange)
 
-            Text("\(totalPageCount) pages")
+            Text("\(interiorPageCount) interior pages")
                 .font(.subheadline.monospacedDigit())
                 .foregroundStyle(.primary)
 
-            if !pageCountIsValid {
-                Text("– \(pageCountWarning)")
+            if let violation = spec.pageCountViolation(for: interiorPageCount) {
+                Text("– \(violation)")
                     .font(.caption)
                     .foregroundStyle(.secondary)
             }
@@ -123,6 +125,7 @@ struct SpreadListView: View {
                 .font(.caption2)
                 .foregroundStyle(.secondary)
         }
+        // TODO: M4 - Render actual page content thumbnail here
     }
 
     // MARK: - Actions
@@ -139,11 +142,12 @@ struct SpreadListView: View {
             let idx = spreads.firstIndex(where: { $0.id == id })
         else { return }
 
-        let source = spreads[idx]
+        let original = spreads[idx]
         let copy = Spread(
+            id: UUID(),
             isCover: false,
-            leftPage: source.leftPage,
-            rightPage: source.rightPage
+            leftPage: original.leftPage,
+            rightPage: original.rightPage
         )
         document.project.spreads.insert(copy, at: idx + 1)
         selectedSpreadID = copy.id
@@ -161,22 +165,10 @@ struct SpreadListView: View {
     }
 
     private var canDeleteSelected: Bool {
-        guard let id = selectedSpreadID,
-              let idx = spreads.firstIndex(where: { $0.id == id })
+        guard
+            let id = selectedSpreadID,
+            let idx = spreads.firstIndex(where: { $0.id == id })
         else { return false }
         return !spreads[idx].isCover && spreads.count > 1
-    }
-
-    private var pageCountWarning: String {
-        let min = BookSpec.minPages
-        let max = spec.maxPages()
-        if totalPageCount < min {
-            return "min \(min)"
-        } else if totalPageCount > max {
-            return "max \(max)"
-        } else if totalPageCount % 2 != 0 {
-            return "must be even"
-        }
-        return ""
     }
 }
