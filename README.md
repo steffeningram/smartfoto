@@ -4,7 +4,7 @@ A native macOS photo-book creation app focused on producing Blurb-ready books. B
 
 SmartFoto lets you arrange your photos into beautifully designed photo books and export them in the exact format required by Blurb's print-on-demand service. You choose a Blurb book size, cover type, and paper stock; import your photos; lay them out on spreads using pre-built templates; and export a print-ready PDF/X file.
 
-Future milestones will add an interactive spread canvas (M4) and PDF/X-3 export (M5).
+The interactive spread canvas (M4) and PDF/X-3 export (M5) are implemented. Remaining work is polish and cover/spine support (M6) plus the longer-term AI-assisted photo selection and auto-layout.
 
 ---
 
@@ -47,8 +47,10 @@ open SmartFoto.xcodeproj
 | M1 | Done | Core data model (BookProject, Spread, Page, Asset, …) |
 | M2 | Done | Blurb catalog (BlurbSizes.json, BlurbCatalog) |
 | M3 | Done | Document persistence (SmartFotoDocument, AssetImporter) |
-| M4 | Pending | Interactive spread canvas (SpreadCanvasView, drag/drop, pan/zoom) |
-| M5 | Pending | PDF/X-3 export for Blurb upload |
+| M4 | Done | Interactive spread canvas (SpreadCanvasView, drag/drop, pan/zoom, templates, guides) |
+| M5 | Done | PDF/X-3 export for Blurb upload (PDFExporter, preflight, export UI) |
+| M6 | Pending | Polish: cover/spine PDF, async export, onboarding, notarized DMG |
+| AI | Future | AI-assisted photo selection and auto-layout |
 
 ---
 
@@ -106,17 +108,20 @@ MyBook.smartfoto/
 
 ## Extension Points
 
-Every place that needs work in a future milestone is marked with a `// TODO: M4`
-or `// TODO: M5` comment in the source.
+Remaining work for future milestones is marked with `// TODO: M6` comments in the
+source (e.g. cover/spine PDF in `PDFExporter`, async export off the main thread).
 
-Key extension points:
+Key areas to build next:
 
-- **`SpreadCanvasView`** (M4) — interactive canvas using `Canvas` / `GeometryEffect`;
-  replaces the placeholder in `SpreadListView`'s content pane. Photo frames will
-  accept drag-and-drop from `PhotoTrayView` via `NSItemProvider` (UUID string).
-- **`PhotoTransform`** (M4) — `scale`, `offsetX`, `offsetY`, `rotation` fields on
-  `PhotoFrame` are wired to `CGAffineTransform` / `GeometryEffect` on the canvas.
-- **Export/** (M5) — PDF/X-3 generation using `PDFKit` + `CGContext`; export
-  controls appear in `BookSetupInspector`'s new Export section.
+- **Cover/spine PDF** (M6) — `PDFExporter` currently skips the cover spread; the
+  cover needs spine-width calculation from page count and paper caliper plus its
+  own bleed geometry.
+- **PDF/X strictness** (M6) — inject the `GTS_PDFXVersion` XMP tag in a
+  post-process so preflight tools report full PDF/X-3:2002 conformance rather than
+  "candidate" (see caveats in `PDFXConformance.swift`).
+- **Async export** (M6) — `PDFExporter.export` runs synchronously; move large books
+  off the main thread with progress reporting.
 - **`layFlat` paper type** — already defined in `PaperType`; add JSON entries to
   `BlurbSizes.json` once Blurb confirms dimensions.
+- **AI assistance** (Future) — automatic photo selection and template auto-layout
+  from a photo timeline, the longer-term headline feature.
