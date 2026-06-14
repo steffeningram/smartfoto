@@ -1,0 +1,33 @@
+name: SmartFoto
+options:
+  bundleIdPrefix: com.smartfoto
+  deploymentTarget:
+    macOS: "14.0"
+  xcodeVersion: "15.0"
+  createIntermediateGroups: true
+settings:
+  SWIFT_VERSION: "5.9"
+packages: {}
+targets:
+  SmartFoto:
+    type: application
+    platform: macOS
+    sources:
+      - SmartFoto
+    settings:
+      INFOPLIST_FILE: SmartFoto/Info.plist
+      PRODUCT_BUNDLE_IDENTIFIER: com.smartfoto.app
+      MACOSX_DEPLOYMENT_TARGET: "14.0"
+      CODE_SIGN_STYLE: Automatic
+    dependencies: []
+  SmartFotoTests:
+    type: bundle.unit-test
+    platform: macOS
+    sources:
+      - SmartFotoTests
+    settings:
+      PRODUCT_BUNDLE_IDENTIFIER: com.smartfoto.tests
+      TEST_HOST: $(BUILT_PRODUCTS_DIR)/SmartFoto.app/Contents/MacOS/SmartFoto
+      BUNDLE_LOADER: $(TEST_HOST)
+    dependencies:
+      - target: SmartFoto
