@@ -25,8 +25,10 @@ targets:
           - "Resources/**"
     resources:
       - path: SmartFoto/Resources
-    info:
-      path: SmartFoto/Info.plist
+    # NOTE: Info.plist is a hand-maintained source file (it declares the
+    # com.smartfoto.project document UTType). It is referenced via INFOPLIST_FILE
+    # below, NOT via an `info:` block — an `info:` block makes XcodeGen GENERATE a
+    # minimal plist and clobber the document-type declarations.
     settings:
       base:
         PRODUCT_BUNDLE_IDENTIFIER: com.smartfoto.app

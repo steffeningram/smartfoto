@@ -390,7 +390,7 @@ enum PDFExporter {
             attrs as CFDictionary
         ) else { return }
 
-        let framesetter = CTFramesetterCreate(attrStr)
+        let framesetter = CTFramesetterCreateWithAttributedString(attrStr)
 
         ctx.saveGState()
 
@@ -708,14 +708,15 @@ enum PDFExporter {
             }()
 
         // CoreText paragraph style for alignment.
-        let alignment = ctTextAlignment(text.alignment)
-        var ctAlignment = alignment
-        let setting = CTParagraphStyleSetting(
-            spec: .alignment,
-            valueSize: MemoryLayout<CTTextAlignment>.size,
-            value: &ctAlignment
-        )
-        let paragraphStyle = CTParagraphStyleCreate([setting], 1)
+        var ctAlignment = ctTextAlignment(text.alignment)
+        let paragraphStyle = withUnsafeBytes(of: &ctAlignment) { buf -> CTParagraphStyle in
+            let setting = CTParagraphStyleSetting(
+                spec: .alignment,
+                valueSize: MemoryLayout<CTTextAlignment>.size,
+                value: buf.baseAddress!
+            )
+            return CTParagraphStyleCreate([setting], 1)
+        }
 
         // Build attributed string.
         // Use NSMutableDictionary to avoid Swift-bridging issues with CFString keys.
@@ -731,7 +732,7 @@ enum PDFExporter {
         )!
 
         // Build framesetter and frame.
-        let framesetter = CTFramesetterCreate(attrStr)
+        let framesetter = CTFramesetterCreateWithAttributedString(attrStr)
 
         // The CTFrame path must be in CoreText's bottom-left coordinate system.
         // We will apply a local flip so that the text rect in our top-left system

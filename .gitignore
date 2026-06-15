@@ -1,0 +1,11 @@
+# macOS
+.DS_Store
+
+# XcodeGen output (regenerate with `xcodegen generate`)
+/SmartFoto.xcodeproj/
+
+# Build artifacts
+build/
+DerivedData/
+*.xcuserstate
+*.xcuserdatad
