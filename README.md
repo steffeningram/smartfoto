@@ -49,7 +49,7 @@ open SmartFoto.xcodeproj
 | M3 | Done | Document persistence (SmartFotoDocument, AssetImporter) |
 | M4 | Done | Interactive spread canvas (SpreadCanvasView, drag/drop, pan/zoom, templates, guides) |
 | M5 | Done | PDF/X-3 export for Blurb upload (PDFExporter, preflight, export UI) |
-| M6 | Pending | Polish: cover/spine PDF, async export, onboarding, notarized DMG |
+| M6 | In progress | Cover/spine PDF + spine-width calc done; remaining: strict PDF/X XMP tag, async export, onboarding, notarized DMG |
 | AI | Future | AI-assisted photo selection and auto-layout |
 
 ---

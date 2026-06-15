@@ -7,8 +7,18 @@ import Foundation
 struct PreflightIssue: Identifiable, Equatable {
 
     enum Severity: String, Equatable {
+        case info
         case warning
         case error
+
+        /// Higher rank sorts first (errors before warnings before info).
+        var rank: Int {
+            switch self {
+            case .error:   return 2
+            case .warning: return 1
+            case .info:    return 0
+            }
+        }
     }
 
     let id: UUID
@@ -43,6 +53,11 @@ struct PreflightIssue: Identifiable, Equatable {
 ///    or a non-full-bleed `PhotoFrame`'s normalized rect extends outside the
 ///    safe-margin area. A frame whose normalized rect precisely matches [0,1]×[0,1]
 ///    (i.e. full-bleed) is exempt since it is intentionally designed to bleed.
+///
+/// 4. **Cover spread** — warn if there is no cover spread in the project.
+///    Warn if the cover spread's front page (rightPage) or back page (leftPage)
+///    has no placed images and no text. Optionally note the computed spine width
+///    for the user's reference.
 ///
 enum ExportPreflight {
 
@@ -90,8 +105,11 @@ enum ExportPreflight {
             }
         }
 
-        // Sort: errors first, then warnings.
-        return issues.sorted { $0.severity == .error && $1.severity == .warning }
+        // Cover checks.
+        issues += checkCoverSpread(project: project, interiorSpreads: interiorSpreads)
+
+        // Sort by severity: errors first, then warnings, then info.
+        return issues.sorted { $0.severity.rank > $1.severity.rank }
     }
 
     // MARK: - Page Count
@@ -197,6 +215,74 @@ enum ExportPreflight {
         }
 
         return issues
+    }
+
+    // MARK: - Cover Spread
+
+    /// Checks that the project has a cover spread and that the front/back panels
+    /// are not completely empty (no images AND no text).
+    ///
+    /// An empty cover spread will still export (producing a white cover), but it
+    /// is almost certainly a user oversight, so we warn.
+    ///
+    /// Also emits a notice-level warning with the computed spine width so the user
+    /// can sanity-check it against Blurb's official cover spec calculator.
+    ///
+    /// - Parameters:
+    ///   - project:          The full `BookProject` (all spreads).
+    ///   - interiorSpreads:  The non-cover spreads (used to derive page count for spine).
+    /// - Returns: Zero or more `PreflightIssue` values.
+    static func checkCoverSpread(
+        project: BookProject,
+        interiorSpreads: [Spread]
+    ) -> [PreflightIssue] {
+        var issues: [PreflightIssue] = []
+
+        guard let coverSpread = project.spreads.first(where: { $0.isCover }) else {
+            issues.append(PreflightIssue(
+                severity: .warning,
+                message: "No cover spread found. A cover PDF will not be exported."
+            ))
+            return issues
+        }
+
+        // Check whether front or back pages are entirely empty.
+        if isPageEmpty(coverSpread.rightPage) {
+            issues.append(PreflightIssue(
+                severity: .warning,
+                message: "The front cover page has no images or text."
+            ))
+        }
+        if isPageEmpty(coverSpread.leftPage) {
+            issues.append(PreflightIssue(
+                severity: .warning,
+                message: "The back cover page has no images or text."
+            ))
+        }
+
+        // Inform the user of the computed spine width so they can verify it.
+        // The caliper constants are approximate — marked TODO-calibrate in CoverGeometry.
+        let pageCount = interiorSpreads.count * 2
+        let spineInches = CoverGeometry.spineWidthInches(
+            pageCount: pageCount,
+            paperType: project.spec.paperType,
+            coverType: project.spec.coverType
+        )
+        let spineFormatted = String(format: "%.3f", spineInches)
+        issues.append(PreflightIssue(
+            severity: .info,
+            message: "Computed spine width: \(spineFormatted)\" " +
+                     "(approximate — verify against Blurb's Cover Spec Calculator)."
+        ))
+
+        return issues
+    }
+
+    /// Returns `true` when a page has no placed photos with assets and no text elements.
+    static func isPageEmpty(_ page: Page) -> Bool {
+        let hasPlacedPhoto = page.frames.contains { $0.assetID != nil }
+        let hasText        = !page.texts.isEmpty
+        return !hasPlacedPhoto && !hasText
     }
 
     // MARK: - Helpers

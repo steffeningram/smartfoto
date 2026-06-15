@@ -44,8 +44,11 @@ struct ProjectWindow: View {
     /// Controls presentation of the export preview sheet.
     @State private var showExportPreview: Bool = false
 
-    /// URL of the last successfully exported PDF.
+    /// URL of the last successfully exported interior PDF (shown in the preview sheet).
     @State private var exportedPDFURL: URL? = nil
+
+    /// URL of the last successfully exported cover PDF (reported in the status bar).
+    @State private var exportedCoverURL: URL? = nil
 
     /// One-line status message shown below the toolbar (cleared after 4 s).
     @State private var exportStatusMessage: String? = nil
@@ -197,18 +200,29 @@ struct ProjectWindow: View {
             assetMap: assetMap
         )
 
-        if issues.isEmpty {
-            presentSavePanel()
-        } else {
+        // Only interrupt with the sheet for actionable issues (warnings/errors).
+        // Info-only findings (e.g. the computed spine width) don't block export.
+        let needsConfirmation = issues.contains { $0.severity == .warning || $0.severity == .error }
+        if needsConfirmation {
             preflightIssues = issues
             showPreflightSheet = true
+        } else {
+            presentSavePanel()
         }
     }
 
     /// Step 2: Present NSSavePanel so the user picks a destination URL.
+    ///
+    /// The user picks a single base file (e.g. `MyBook.pdf`). The exporter will
+    /// write two files in the same directory:
+    ///   • `MyBook-pages.pdf`  — interior pages (PDF/X-3, one page per interior page)
+    ///   • `MyBook-cover.pdf`  — cover sheet (PDF/X-3, single wide page)
+    ///
+    /// This matches Blurb's upload workflow, which requires two separate PDF files.
     private func presentSavePanel() {
         let panel = NSSavePanel()
         panel.title                 = "Export PDF/X-3"
+        panel.message               = "Choose a location. Two files will be created: <name>-pages.pdf and <name>-cover.pdf."
         panel.nameFieldStringValue  = "\(document.project.title).pdf"
         panel.allowedContentTypes   = [.pdf]
         panel.canCreateDirectories  = true
@@ -218,27 +232,57 @@ struct ProjectWindow: View {
         performExport(to: url)
     }
 
-    /// Step 3: Run the exporter.
+    /// Step 3: Run the exporter for both interior pages and the cover.
     ///
-    /// v1 runs synchronously on the main thread. For large books this will
-    /// block the UI briefly; a future iteration should dispatch to a
-    /// background Task and show a progress indicator.
-    /// TODO: M6 — move to async Task with progress reporting.
+    /// The user-chosen URL is used as a base name. The exporter writes:
+    ///   • `<base>-pages.pdf`  — interior pages
+    ///   • `<base>-cover.pdf`  — cover sheet
+    ///
+    /// Both files land in the same directory as the chosen URL, following Blurb's
+    /// two-file upload workflow.
+    ///
+    /// Runs synchronously on the main thread; for large books this may block the UI
+    /// briefly. TODO: move to async Task with progress reporting.
     private func performExport(to url: URL) {
+        // Derive sibling URLs with -pages / -cover suffixes.
+        let dir          = url.deletingLastPathComponent()
+        let baseName     = url.deletingPathExtension().lastPathComponent
+        let pagesURL     = dir.appendingPathComponent("\(baseName)-pages.pdf")
+        let coverURL     = dir.appendingPathComponent("\(baseName)-cover.pdf")
+
+        // --- Export interior pages ---
         do {
-            try PDFExporter.export(document: document, to: url)
-            exportedPDFURL = url
-            showExportPreview = true
-            setStatus("Exported to \(url.lastPathComponent)")
+            try PDFExporter.export(document: document, to: pagesURL)
         } catch {
-            setStatus("Export failed: \(error.localizedDescription)")
-            // Surface error in an alert.
+            setStatus("Interior export failed: \(error.localizedDescription)")
             let alert = NSAlert()
-            alert.messageText     = "Export Failed"
+            alert.messageText     = "Interior Export Failed"
             alert.informativeText = error.localizedDescription
             alert.alertStyle      = .critical
             alert.runModal()
+            return
         }
+
+        // --- Export cover ---
+        var coverExportNote = ""
+        do {
+            try PDFExporter.exportCover(document: document, to: coverURL)
+            exportedCoverURL = coverURL
+            coverExportNote = " Cover: \(coverURL.lastPathComponent)"
+        } catch PDFExportError.noCoverSpread {
+            // No cover spread is a non-fatal condition: report it in the status bar
+            // but still show the interior PDF preview.
+            coverExportNote = " (no cover spread — cover PDF skipped)"
+        } catch {
+            // Cover export failed for an unexpected reason — warn but don't block
+            // the user from seeing the interior PDF.
+            coverExportNote = " Cover export failed: \(error.localizedDescription)"
+        }
+
+        // Show the interior PDF in the preview sheet.
+        exportedPDFURL = pagesURL
+        showExportPreview = true
+        setStatus("Exported \(pagesURL.lastPathComponent).\(coverExportNote)")
     }
 
     /// Shows a transient status message that disappears after 4 seconds.

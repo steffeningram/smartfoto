@@ -32,10 +32,8 @@ struct PreflightSheetView: View {
             // Issue list
             List(issues) { issue in
                 HStack(alignment: .top, spacing: 8) {
-                    Image(systemName: issue.severity == .error
-                          ? "xmark.circle.fill"
-                          : "exclamationmark.triangle.fill")
-                        .foregroundStyle(issue.severity == .error ? .red : .orange)
+                    Image(systemName: iconName(for: issue.severity))
+                        .foregroundStyle(iconColor(for: issue.severity))
                         .frame(width: 20)
                     Text(issue.message)
                         .font(.body)
@@ -65,5 +63,23 @@ struct PreflightSheetView: View {
             .padding()
         }
         .frame(minWidth: 440)
+    }
+
+    // MARK: - Severity Styling
+
+    private func iconName(for severity: PreflightIssue.Severity) -> String {
+        switch severity {
+        case .error:   return "xmark.circle.fill"
+        case .warning: return "exclamationmark.triangle.fill"
+        case .info:    return "info.circle.fill"
+        }
+    }
+
+    private func iconColor(for severity: PreflightIssue.Severity) -> Color {
+        switch severity {
+        case .error:   return .red
+        case .warning: return .orange
+        case .info:    return .secondary
+        }
     }
 }
