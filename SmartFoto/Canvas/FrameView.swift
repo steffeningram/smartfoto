@@ -118,11 +118,19 @@ struct FrameView: View {
             let offsetX = CGFloat(t.offsetX) * frameSize.width  / 2.0
             let offsetY = CGFloat(t.offsetY) * frameSize.height / 2.0
 
-            Image(nsImage: nsImage)
-                .resizable()
-                .scaledToFill()
-                .scaleEffect(extraScale)
-                .offset(x: offsetX, y: offsetY)
+            // Color.clear takes exactly the frame size; the overlaid image fills
+            // it (.scaledToFill), the zoom/offset are applied, and .clipped()
+            // crops to the cell. Anchoring to Color.clear guarantees the clip is
+            // the frame bounds, not the (overflowing) image's own size.
+            Color.clear
+                .overlay(
+                    Image(nsImage: nsImage)
+                        .resizable()
+                        .scaledToFill()
+                        .scaleEffect(extraScale)
+                        .offset(x: offsetX, y: offsetY)
+                )
+                .clipped()
                 .allowsHitTesting(false)
         } else {
             // Asset assigned but no image data (post-save scenario)

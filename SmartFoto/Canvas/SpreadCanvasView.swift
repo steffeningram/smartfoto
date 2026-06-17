@@ -64,30 +64,19 @@ struct SpreadCanvasView: View {
     var body: some View {
         GeometryReader { geo in
             let pageSize = computePageSize(available: geo.size)
-            let spreadOrigin = computeSpreadOrigin(available: geo.size, pageSize: pageSize)
 
             ZStack {
                 // Canvas background
                 Color(NSColor.underPageBackgroundColor)
 
-                // Two-page spread
-                HStack(spacing: gutterWidth) {
-                    pageView(
-                        page: spread.leftPage,
-                        pageSize: pageSize,
-                        isLeft: true
-                    )
-                    pageView(
-                        page: spread.rightPage,
-                        pageSize: pageSize,
-                        isLeft: false
-                    )
+                // Two-page spread, each page topped with a quick layout switcher.
+                // A ZStack centres the spread, so no manual origin math is needed.
+                HStack(alignment: .top, spacing: gutterWidth) {
+                    pageColumn(page: spread.leftPage,  pageSize: pageSize, isLeft: true)
+                    pageColumn(page: spread.rightPage, pageSize: pageSize, isLeft: false)
                 }
-                .position(
-                    x: spreadOrigin.x + (pageSize.width * 2 + gutterWidth) / 2,
-                    y: spreadOrigin.y + pageSize.height / 2
-                )
             }
+            .frame(width: geo.size.width, height: geo.size.height)
         }
         .toolbar {
             ToolbarItem(placement: .automatic) {
@@ -97,6 +86,66 @@ struct SpreadCanvasView: View {
                 .toggleStyle(.button)
                 .help("Show bleed and safe-margin guides")
             }
+        }
+    }
+
+    // MARK: - Page Column (layout bar + page)
+
+    @ViewBuilder
+    private func pageColumn(page: Page, pageSize: CGSize, isLeft: Bool) -> some View {
+        VStack(spacing: 6) {
+            layoutBar(currentTemplateID: page.templateID, isLeft: isLeft)
+            pageView(page: page, pageSize: pageSize, isLeft: isLeft)
+        }
+    }
+
+    // MARK: - Quick Layout Switcher
+
+    /// A compact row of layout presets shown above each page. Tapping one changes
+    /// that page's layout instantly (1 / 2 / 3 / 4 photos), carrying existing
+    /// photos forward into the new cells.
+    @ViewBuilder
+    private func layoutBar(currentTemplateID: String, isLeft: Bool) -> some View {
+        HStack(spacing: 4) {
+            layoutButton("square.fill",               LayoutTemplate.fullBleedID,      currentTemplateID, isLeft, "1 photo")
+            layoutButton("rectangle.split.2x1.fill",  LayoutTemplate.twoUpVerticalID,  currentTemplateID, isLeft, "2 photos")
+            layoutButton("rectangle.split.3x1.fill",  LayoutTemplate.threeUpID,        currentTemplateID, isLeft, "3 photos")
+            layoutButton("square.grid.2x2.fill",      LayoutTemplate.fourUpGridID,     currentTemplateID, isLeft, "4 photos")
+        }
+        .padding(4)
+        .background(.thinMaterial, in: Capsule())
+    }
+
+    private func layoutButton(_ symbol: String, _ templateID: String,
+                              _ current: String, _ isLeft: Bool, _ help: String) -> some View {
+        Button {
+            applyTemplate(id: templateID, toLeft: isLeft)
+        } label: {
+            Image(systemName: symbol)
+                .font(.system(size: 12))
+                .frame(width: 26, height: 20)
+                .background(
+                    current == templateID ? Color.accentColor.opacity(0.25) : Color.clear,
+                    in: RoundedRectangle(cornerRadius: 4)
+                )
+        }
+        .buttonStyle(.plain)
+        .help(help)
+    }
+
+    /// Applies a layout template to one page of the current spread, preserving
+    /// existing photo assignments and crops by slot index.
+    private func applyTemplate(id: String, toLeft: Bool) {
+        guard spreadIndex < document.project.spreads.count,
+              let template = LayoutTemplate.template(for: id) else { return }
+        if toLeft {
+            let old = document.project.spreads[spreadIndex].leftPage.frames
+            document.project.spreads[spreadIndex].leftPage.templateID = id
+            document.project.spreads[spreadIndex].leftPage.frames = template.reflowedFrames(from: old)
+        } else {
+            let old = document.project.spreads[spreadIndex].rightPage.frames
+            document.project.spreads[spreadIndex].rightPage.templateID = id
+            document.project.spreads[spreadIndex].rightPage.frames = template.reflowedFrames(from: old)
         }
     }
 
@@ -238,9 +287,11 @@ struct SpreadCanvasView: View {
 
     /// Computes the display size of a single page given the available canvas area.
     private func computePageSize(available: CGSize) -> CGSize {
-        // Total spread width = 2 pages + 1 gutter
+        // Total spread width = 2 pages + 1 gutter. Reserve vertical room for the
+        // per-page layout bar (~34pt: control height + VStack spacing).
+        let layoutBarAllowance: CGFloat = 34
         let usableWidth  = available.width  - canvasPadding * 2 - gutterWidth
-        let usableHeight = available.height - canvasPadding * 2
+        let usableHeight = available.height - canvasPadding * 2 - layoutBarAllowance
 
         let trimW = trimSize.width
         let trimH = trimSize.height
@@ -257,15 +308,6 @@ struct SpreadCanvasView: View {
             width:  CGFloat(trimW) * scale,
             height: CGFloat(trimH) * scale
         )
-    }
-
-    /// Returns the top-left origin of the spread (left page) within the canvas.
-    private func computeSpreadOrigin(available: CGSize, pageSize: CGSize) -> CGPoint {
-        let spreadWidth  = pageSize.width * 2 + gutterWidth
-        let spreadHeight = pageSize.height
-        let x = (available.width  - spreadWidth)  / 2
-        let y = (available.height - spreadHeight) / 2
-        return CGPoint(x: max(canvasPadding, x), y: max(canvasPadding, y))
     }
 
     /// Points per inch at the current display scale (used for guide conversion).

@@ -7,16 +7,11 @@ import SwiftUI
 /// and re-flows existing photo assignments into the new frame slots.
 ///
 /// ### Re-flow policy
-/// Existing `PhotoFrame` asset assignments are preserved by slot index where
-/// possible: if the new template has `N` frames, the first `min(old, N)` asset
-/// IDs and their re-fitted transforms are carried forward; extra old assignments
-/// are dropped; extra new slots get empty frames.
-///
-/// Transforms are re-computed via `CanvasGeometry.defaultAspectFillTransform`
-/// using the new frame size in points — the current page point size is estimated
-/// from the trim size in the spec (1 pt = 1/72 in → we use the book's trimSize
-/// and a nominal 72 dpi so the reflow is spec-accurate even before the canvas
-/// renders).
+/// Existing `PhotoFrame` asset assignments — and their crop transforms — are
+/// preserved by slot index via `LayoutTemplate.reflowedFrames(from:)`: the first
+/// `min(old, N)` assignments carry forward, extras are dropped, and extra new
+/// slots get empty frames. (The same quick presets are also available directly on
+/// each page via the canvas layout bar.)
 struct TemplateInspector: View {
 
     // MARK: - Inputs
@@ -26,11 +21,6 @@ struct TemplateInspector: View {
     let spreadIndex: Int
     /// Which page within the spread: `true` = left, `false` = right.
     @State var editingLeftPage: Bool = true
-
-    // MARK: - Constants
-
-    /// Nominal points per inch used for transform reflow estimation.
-    private let nominalPPI: CGFloat = 72
 
     // MARK: - Body
 
@@ -107,78 +97,14 @@ struct TemplateInspector: View {
 
     private func applyTemplate(_ template: LayoutTemplate) {
         guard spreadIndex < document.project.spreads.count else { return }
-
-        let spec = document.project.spec
-        let trimW = CGFloat(spec.trimSize.width)  * nominalPPI
-        let trimH = CGFloat(spec.trimSize.height) * nominalPPI
-
-        let pageDrawingBounds = CGRect(x: 0, y: 0, width: trimW, height: trimH)
-
         if editingLeftPage {
-            let oldFrames = document.project.spreads[spreadIndex].leftPage.frames
-            let newFrames = buildReflowedFrames(
-                template: template,
-                oldFrames: oldFrames,
-                pageDrawingBounds: pageDrawingBounds
-            )
+            let old = document.project.spreads[spreadIndex].leftPage.frames
             document.project.spreads[spreadIndex].leftPage.templateID = template.id
-            document.project.spreads[spreadIndex].leftPage.frames = newFrames
+            document.project.spreads[spreadIndex].leftPage.frames = template.reflowedFrames(from: old)
         } else {
-            let oldFrames = document.project.spreads[spreadIndex].rightPage.frames
-            let newFrames = buildReflowedFrames(
-                template: template,
-                oldFrames: oldFrames,
-                pageDrawingBounds: pageDrawingBounds
-            )
+            let old = document.project.spreads[spreadIndex].rightPage.frames
             document.project.spreads[spreadIndex].rightPage.templateID = template.id
-            document.project.spreads[spreadIndex].rightPage.frames = newFrames
-        }
-    }
-
-    /// Builds re-flowed frames for the new template, preserving asset assignments
-    /// by slot index. Transforms are recomputed with `CanvasGeometry` if the frame
-    /// size changed.
-    private func buildReflowedFrames(
-        template: LayoutTemplate,
-        oldFrames: [PhotoFrame],
-        pageDrawingBounds: CGRect
-    ) -> [PhotoFrame] {
-        let assets = document.project.assets
-
-        return template.frameRects.enumerated().map { (slotIdx, codableRect) in
-            let frameRect = CanvasGeometry.frame(
-                for: codableRect.cgRect,
-                in: pageDrawingBounds
-            )
-            let frameSize = CGSize(width: frameRect.width, height: frameRect.height)
-
-            // Carry forward the old assignment whose slotIndex matches.
-            // If no slot matches (e.g. switching from 2-up to 4-up),
-            // the new slot is left empty.
-            let oldFrame = oldFrames.first(where: { $0.slotIndex == slotIdx })
-            let assetID = oldFrame?.assetID
-
-            // Recompute an aspect-fill transform for the new frame size
-            let transform: PhotoTransform
-            if let aid = assetID,
-               let asset = assets.first(where: { $0.id == aid }) {
-                let imgSize = CGSize(
-                    width: CGFloat(asset.pixelWidth),
-                    height: CGFloat(asset.pixelHeight)
-                )
-                transform = CanvasGeometry.defaultAspectFillTransform(
-                    imagePixelSize: imgSize,
-                    frameSize: frameSize
-                )
-            } else {
-                transform = .identity
-            }
-
-            return PhotoFrame(
-                slotIndex: slotIdx,
-                assetID: assetID,
-                transform: transform
-            )
+            document.project.spreads[spreadIndex].rightPage.frames = template.reflowedFrames(from: old)
         }
     }
 }

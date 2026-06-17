@@ -102,6 +102,37 @@ struct LayoutTemplate: Codable, Identifiable {
     static func template(for id: String) -> LayoutTemplate? {
         builtIn.first { $0.id == id }
     }
+
+    /// The natural template for a given photo count (1→full bleed, 2/3/4→grids).
+    /// Counts above 4 fall back to the 4-up grid.
+    static func template(forPhotoCount count: Int) -> LayoutTemplate {
+        let id: String
+        switch count {
+        case ...1: id = fullBleedID
+        case 2:    id = twoUpVerticalID
+        case 3:    id = threeUpID
+        default:   id = fourUpGridID
+        }
+        return template(for: id) ?? builtIn[0]
+    }
+
+    /// The number of photo slots in this template.
+    var slotCount: Int { frameRects.count }
+
+    /// Builds frames for this template, carrying forward existing photo
+    /// assignments — and their crop transforms — by slot index. With the
+    /// resolution-independent transform model, a preserved transform stays valid
+    /// at the new slot's size, so switching layouts keeps each photo's crop.
+    func reflowedFrames(from old: [PhotoFrame]) -> [PhotoFrame] {
+        frameRects.indices.map { slot in
+            let prev = old.first { $0.slotIndex == slot }
+            return PhotoFrame(
+                slotIndex: slot,
+                assetID: prev?.assetID,
+                transform: prev?.transform ?? .identity
+            )
+        }
+    }
 }
 
 // MARK: - CodableCGRect
