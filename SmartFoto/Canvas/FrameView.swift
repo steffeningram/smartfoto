@@ -107,37 +107,14 @@ struct FrameView: View {
     @ViewBuilder
     private func photoContent(frameSize: CGSize) -> some View {
         if let nsImage = image {
-            let imgSize = CGSize(
-                width: CGFloat(assignedAsset?.pixelWidth ?? 1),
-                height: CGFloat(assignedAsset?.pixelHeight ?? 1)
-            )
             let t = frame.transform
-            // Map transform → SwiftUI scale/offset:
-            // scale: t.scale maps image pixels to frame points
-            // displayScale is how large the image renders at t.scale=1
-            // At t.scale the image covers frameSize; we render it at that scale
-            // then offset by (offsetX * frameSize.width/2, offsetY * frameSize.height/2)
-            // Note: SwiftUI .scaleEffect scales around the view centre, and
-            // the image's "natural" size in SwiftUI is the NSImage size in points
-            // (which is pixels/screen-scale). We use .resizable + .scaledToFill
-            // so the image fills the frame at scale=1, then apply additional scale.
-            //
-            // Simpler model: render the image at the frame bounds via .resizable +
-            // .scaledToFill (which is equivalent to aspect-fill at scale = minFill),
-            // then apply (t.scale / minFillScale) extra zoom and the offset.
-            // We compute minFillScale = max(fw/iw, fh/ih) to match CanvasGeometry.
-            let minFillScale: Double = {
-                guard imgSize.width > 0, imgSize.height > 0 else { return 1 }
-                return max(
-                    Double(frameSize.width)  / Double(imgSize.width),
-                    Double(frameSize.height) / Double(imgSize.height)
-                )
-            }()
-            // t.scale is the "absolute" aspect-fill factor from CanvasGeometry.
-            // We divide by minFillScale to get the additional zoom relative to
-            // the .scaledToFill baseline that SwiftUI already applies.
-            let extraScale = CGFloat(t.scale / max(minFillScale, 1e-6))
-            // Offset in points from center
+            // `t.scale` is a RELATIVE zoom where 1.0 == aspect-fill. SwiftUI's
+            // `.scaledToFill()` already produces that fill baseline, so we apply
+            // `t.scale` directly as the extra zoom. Offsets are a fraction of the
+            // half-frame, matching `CanvasGeometry.sourceRect`, so the on-screen
+            // crop matches the PDF export exactly at any window size.
+            let extraScale = CGFloat(t.scale)
+            // Offset in points from center.
             let offsetX = CGFloat(t.offsetX) * frameSize.width  / 2.0
             let offsetY = CGFloat(t.offsetY) * frameSize.height / 2.0
 

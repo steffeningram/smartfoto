@@ -69,19 +69,35 @@ enum CanvasGeometry {
         imagePixelSize: CGSize,
         frameSize: CGSize
     ) -> PhotoTransform {
-        guard imagePixelSize.width > 0, imagePixelSize.height > 0,
-              frameSize.width > 0, frameSize.height > 0 else {
-            return .identity
+        // `scale` is a RELATIVE zoom multiplier where 1.0 == aspect-fill, so a
+        // freshly placed photo is just the identity transform (centred, filled).
+        // This is resolution-independent: the same transform produces the same
+        // crop whether rendered in the canvas (display points) or the PDF export
+        // (PDF points), because the absolute fill factor is recomputed per
+        // render context from the frame's aspect ratio in `sourceRect`.
+        _ = (imagePixelSize, frameSize)   // retained for call-site/API stability
+        return .identity
+    }
+
+    // MARK: - Aspect-Fill Window
+
+    /// The aspect-fill crop window in image-pixel space at `scale == 1.0`: the
+    /// largest centred sub-rect of the image whose aspect ratio matches the frame,
+    /// so the image exactly covers the frame with no empty margins.
+    ///
+    /// This depends only on the frame's *aspect ratio*, never its absolute size,
+    /// which is what makes the transform resolution-independent.
+    private static func fillWindowSize(imagePixelSize: CGSize, frameAspect: CGFloat) -> CGSize {
+        let imgAspect = imagePixelSize.width / imagePixelSize.height
+        if imgAspect > frameAspect {
+            // Image is proportionally wider than the frame → full height, cropped width.
+            let h = imagePixelSize.height
+            return CGSize(width: h * frameAspect, height: h)
+        } else {
+            // Image is proportionally taller/narrower → full width, cropped height.
+            let w = imagePixelSize.width
+            return CGSize(width: w, height: w / frameAspect)
         }
-
-        // Scale factors to fit the image edge-to-edge in each dimension
-        let scaleX = frameSize.width  / imagePixelSize.width
-        let scaleY = frameSize.height / imagePixelSize.height
-
-        // Aspect-fill: take the LARGER factor so the image covers the frame
-        let fillScale = max(scaleX, scaleY)
-
-        return PhotoTransform(scale: fillScale, offsetX: 0.0, offsetY: 0.0, rotation: 0.0)
     }
 
     // MARK: - Applying a PhotoTransform
@@ -89,44 +105,52 @@ enum CanvasGeometry {
     /// Returns the source rectangle of the image that is visible through the frame,
     /// given the current `PhotoTransform`.
     ///
-    /// The model stores `PhotoTransform.offsetX/Y` as fractions of the **frame**
-    /// dimension in [-1, 1], and `scale` as a multiplier where 1.0 means the
-    /// image pixel exactly fills the frame (i.e. `scale` maps image pixels →
-    /// frame points). The source rect is in **image pixel** coordinates.
+    /// The model stores `PhotoTransform.offsetX/Y` as fractions of the half crop
+    /// window in [-1, 1], and `scale` as a RELATIVE zoom multiplier where 1.0 ==
+    /// aspect-fill. The source rect is in **image pixel** coordinates.
+    ///
+    /// `frameSize` is used only for its *aspect ratio*, so the same transform
+    /// produces the same crop at any output resolution (canvas points or PDF
+    /// points) — this is what keeps the preview and the export consistent.
     ///
     /// Algorithm:
-    /// 1. Compute the visible window size in image-pixel space: frame / scale.
-    /// 2. Compute the top-left origin: image centre – half window + offset * halfWindow.
+    /// 1. Compute the aspect-fill window in image-pixel space (scale 1.0).
+    /// 2. Divide by `scale` to zoom in (scale ≥ 1.0 means a tighter crop).
+    /// 3. Origin: image centre – half window – offset * halfWindow. A positive
+    ///    offset pans the *image* in the same direction as the drag (the crop
+    ///    window moves the opposite way), so the image follows the finger.
     ///
-    /// - Parameters:
-    ///   - transform:      The `PhotoTransform` stored on the `PhotoFrame`.
-    ///   - imagePixelSize: Native pixel dimensions of the source image.
-    ///   - frameSize:      Display size of the frame in points (or any unit consistent
-    ///                     with `transform.scale`).
-    /// - Returns: The sub-rect of the image (in pixel coordinates) that is
-    ///            rendered into the frame. May extend outside [0, imageSize] if the
-    ///            image doesn't cover – callers should clamp or pad as needed.
+    /// - Returns: The sub-rect of the image (in pixel coordinates) rendered into
+    ///   the frame. May extend outside [0, imageSize] if `scale < 1.0`; callers
+    ///   clamp via `clampedZoomTransform`.
     static func sourceRect(
         transform: PhotoTransform,
         imagePixelSize: CGSize,
         frameSize: CGSize
     ) -> CGRect {
-        guard transform.scale > 0 else { return CGRect(origin: .zero, size: imagePixelSize) }
+        guard transform.scale > 0,
+              imagePixelSize.width > 0, imagePixelSize.height > 0,
+              frameSize.width > 0, frameSize.height > 0 else {
+            return CGRect(origin: .zero, size: imagePixelSize)
+        }
 
-        // Visible window in image-pixel space
-        let visibleW = frameSize.width  / transform.scale
-        let visibleH = frameSize.height / transform.scale
+        let frameAspect = frameSize.width / frameSize.height
+        let fill = fillWindowSize(imagePixelSize: imagePixelSize, frameAspect: frameAspect)
+
+        // Zoom in by `scale` (1.0 = aspect-fill).
+        let visibleW = fill.width  / transform.scale
+        let visibleH = fill.height / transform.scale
 
         // Centre of the image in pixel coordinates
         let imgCX = imagePixelSize.width  / 2.0
         let imgCY = imagePixelSize.height / 2.0
 
-        // Offset in pixel space: offsetX is fraction of half-visible-window
+        // Offset in pixel space: offsetX is fraction of half visible window.
         let pixelOffsetX = transform.offsetX * (visibleW / 2.0)
         let pixelOffsetY = transform.offsetY * (visibleH / 2.0)
 
-        let originX = imgCX - visibleW / 2.0 + pixelOffsetX
-        let originY = imgCY - visibleH / 2.0 + pixelOffsetY
+        let originX = imgCX - visibleW / 2.0 - pixelOffsetX
+        let originY = imgCY - visibleH / 2.0 - pixelOffsetY
 
         return CGRect(x: originX, y: originY, width: visibleW, height: visibleH)
     }
@@ -156,9 +180,12 @@ enum CanvasGeometry {
             return transform
         }
 
-        // Visible window size in image-pixel space at current scale
-        let visibleW = frameSize.width  / transform.scale
-        let visibleH = frameSize.height / transform.scale
+        // Visible window size in image-pixel space at current scale (relative model:
+        // aspect-fill window divided by the zoom factor).
+        let frameAspect = frameSize.width / frameSize.height
+        let fill = fillWindowSize(imagePixelSize: imagePixelSize, frameAspect: frameAspect)
+        let visibleW = fill.width  / transform.scale
+        let visibleH = fill.height / transform.scale
 
         // Maximum pixel offset from centre that still keeps coverage
         // (half-image − half-window) in pixel space, then convert back to fraction
@@ -247,21 +274,17 @@ enum CanvasGeometry {
         transform: PhotoTransform,
         frameSize: CGSize
     ) -> (dx: Double, dy: Double) {
-        guard transform.scale > 0, frameSize.width > 0, frameSize.height > 0 else {
+        guard frameSize.width > 0, frameSize.height > 0 else {
             return (0, 0)
         }
-        let visibleW = frameSize.width  / transform.scale
-        let visibleH = frameSize.height / transform.scale
-        let halfW = visibleW / 2.0
-        let halfH = visibleH / 2.0
-
-        // Display-space drag → pixel space drag → normalised fraction
-        // A positive display drag (right/down) moves the crop window right/down,
-        // which means the image shifts left/up relative to the frame, so we negate.
-        let pixelDX = dragTranslation.width  / transform.scale
-        let pixelDY = dragTranslation.height / transform.scale
-        let normDX  = halfW > 0 ? pixelDX / halfW : 0
-        let normDY  = halfH > 0 ? pixelDY / halfH : 0
+        // A drag of `d` display points should translate the image by `d` points
+        // (1:1, image follows the finger). An offset of `o` shifts the image by
+        // `o * frameW/2` points (see `sourceRect`), so `o = 2 * d / frameW`. This
+        // is independent of `scale` and image size, keeping panning consistent at
+        // any zoom and resolution. The positive sign pairs with `sourceRect`'s
+        // `- offset` term so dragging right moves the image right.
+        let normDX = 2.0 * Double(dragTranslation.width)  / Double(frameSize.width)
+        let normDY = 2.0 * Double(dragTranslation.height) / Double(frameSize.height)
         return (normDX, normDY)
     }
 }

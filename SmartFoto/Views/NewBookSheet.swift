@@ -118,6 +118,9 @@ struct NewBookSheet: View {
             // Buttons
             HStack {
                 Button("Cancel") {
+                    // Keep the existing (already-seeded) project; just don't show
+                    // the setup sheet again this session.
+                    document.isNewlyCreated = false
                     isPresented = false
                 }
                 .keyboardShortcut(.cancelAction)
@@ -144,6 +147,7 @@ struct NewBookSheet: View {
             paperType: selectedPaperType
         )
         document.project = BookProject.new(spec: spec)
+        document.isNewlyCreated = false
         isPresented = false
     }
 

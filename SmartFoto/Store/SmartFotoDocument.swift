@@ -41,6 +41,11 @@ struct SmartFotoDocument: FileDocument {
     /// Accumulated by `AssetImporter` and flushed to the package on save.
     var pendingThumbnailData: [String: Data] = [:]
 
+    /// True only for documents created fresh via `init()` (a new DocumentGroup
+    /// document), false for documents opened from disk. Drives the one-time
+    /// New Book setup sheet. Purely in-memory session state — never persisted.
+    var isNewlyCreated: Bool = false
+
     // MARK: - New document
 
     /// Creates a new, empty document (used by `DocumentGroup(newDocument:)`).
@@ -52,6 +57,7 @@ struct SmartFotoDocument: FileDocument {
             paperType: .standard
         )
         self.project = BookProject.new(spec: defaultSpec)
+        self.isNewlyCreated = true
     }
 
     // MARK: - Read from disk

@@ -1,6 +1,9 @@
 # macOS
 .DS_Store
 
+# Tooling caches
+.serena/
+
 # XcodeGen output (regenerate with `xcodegen generate`)
 /SmartFoto.xcodeproj/
 

@@ -57,12 +57,12 @@ struct ProjectWindow: View {
 
     init(document: Binding<SmartFotoDocument>) {
         self._document = document
-        // Show NewBookSheet for brand-new documents that haven't been configured:
-        // they will have the default title "Untitled Book" and no assets yet.
-        let project = document.wrappedValue.project
-        _showNewBookSheet = State(
-            initialValue: project.assets.isEmpty && project.title == "Untitled Book"
-        )
+        // Show NewBookSheet only for documents created fresh in this session
+        // (via DocumentGroup's `init()`), never for documents opened from disk.
+        // Using an explicit in-memory flag avoids the previous heuristic
+        // (`assets.isEmpty && title == "Untitled Book"`), which re-triggered the
+        // sheet on real saved books and risked wiping them via "Create Book".
+        _showNewBookSheet = State(initialValue: document.wrappedValue.isNewlyCreated)
     }
 
     // MARK: - Derived

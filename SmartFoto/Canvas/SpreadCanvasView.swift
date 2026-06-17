@@ -280,19 +280,37 @@ struct SpreadCanvasView: View {
     private enum SpreadSide { case left, right }
 
     /// Returns a `Binding<PhotoFrame>` into the correct page of the document.
+    ///
+    /// The getter/setter are bounds-checked: a template change (e.g. 4-up → 1-up)
+    /// can shrink a page's `frames` array while SwiftUI is still evaluating the
+    /// previous `ForEach` body, so a stale `frameIndex` (or a `spreadIndex` whose
+    /// spread was deleted) must not index out of range and crash. Out-of-range
+    /// reads return a throwaway empty frame; writes are dropped.
     private func frameBinding(spreadSide: SpreadSide, frameIndex: Int) -> Binding<PhotoFrame> {
-        switch spreadSide {
-        case .left:
-            return Binding(
-                get: { document.project.spreads[spreadIndex].leftPage.frames[frameIndex] },
-                set: { document.project.spreads[spreadIndex].leftPage.frames[frameIndex] = $0 }
-            )
-        case .right:
-            return Binding(
-                get: { document.project.spreads[spreadIndex].rightPage.frames[frameIndex] },
-                set: { document.project.spreads[spreadIndex].rightPage.frames[frameIndex] = $0 }
-            )
-        }
+        Binding(
+            get: {
+                guard spreadIndex < document.project.spreads.count else {
+                    return PhotoFrame.makeEmpty(slotIndex: frameIndex)
+                }
+                let spread = document.project.spreads[spreadIndex]
+                let frames = spreadSide == .left ? spread.leftPage.frames : spread.rightPage.frames
+                guard frameIndex < frames.count else {
+                    return PhotoFrame.makeEmpty(slotIndex: frameIndex)
+                }
+                return frames[frameIndex]
+            },
+            set: { newValue in
+                guard spreadIndex < document.project.spreads.count else { return }
+                switch spreadSide {
+                case .left:
+                    guard frameIndex < document.project.spreads[spreadIndex].leftPage.frames.count else { return }
+                    document.project.spreads[spreadIndex].leftPage.frames[frameIndex] = newValue
+                case .right:
+                    guard frameIndex < document.project.spreads[spreadIndex].rightPage.frames.count else { return }
+                    document.project.spreads[spreadIndex].rightPage.frames[frameIndex] = newValue
+                }
+            }
+        )
     }
 
     // MARK: - SwiftUI alignment helper

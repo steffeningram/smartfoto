@@ -73,15 +73,14 @@ final class CanvasGeometryTests: XCTestCase {
     }
 
     func testAspectFillCoversFrame_portraitImageInLandscapeFrame() {
-        // A 2:3 portrait image placed in a 4:3 landscape frame.
-        // Width-fit = 300/200 = 1.5; Height-fit = 200/300 = 0.667
-        // Aspect-fill takes max → 1.5
+        // Relative-scale model: the default aspect-fill transform is always the
+        // identity (scale 1.0), independent of resolution; it must still cover.
         let imgSize   = CGSize(width: 200, height: 300)
         let frameSize = CGSize(width: 300, height: 200)
         let t = CanvasGeometry.defaultAspectFillTransform(
             imagePixelSize: imgSize, frameSize: frameSize
         )
-        XCTAssertEqual(t.scale, 1.5, accuracy: 0.001)
+        XCTAssertEqual(t.scale, 1.0, accuracy: 0.001)
         XCTAssertTrue(imageCoversFrame(transform: t, imgSize: imgSize, frameSize: frameSize))
     }
 
@@ -91,7 +90,7 @@ final class CanvasGeometryTests: XCTestCase {
         let t = CanvasGeometry.defaultAspectFillTransform(
             imagePixelSize: imgSize, frameSize: frameSize
         )
-        XCTAssertEqual(t.scale, 0.5, accuracy: 0.001)
+        XCTAssertEqual(t.scale, 1.0, accuracy: 0.001)
         XCTAssertTrue(imageCoversFrame(transform: t, imgSize: imgSize, frameSize: frameSize))
     }
 
@@ -132,8 +131,9 @@ final class CanvasGeometryTests: XCTestCase {
     func testClampedTransformKeepsCoverage() {
         let imgSize   = CGSize(width: 400, height: 400)
         let frameSize = CGSize(width: 200, height: 200)
-        // Push the offset way out of bounds
-        let t = PhotoTransform(scale: 0.5, offsetX: 5.0, offsetY: -5.0, rotation: 0)
+        // Zoom in past aspect-fill (scale > 1.0) and push the offset way out of
+        // bounds; clamping must pull it back so the image still covers the frame.
+        let t = PhotoTransform(scale: 2.0, offsetX: 5.0, offsetY: -5.0, rotation: 0)
         let clamped = CanvasGeometry.clampedTransform(
             t, imagePixelSize: imgSize, frameSize: frameSize
         )
