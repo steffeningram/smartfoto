@@ -336,14 +336,10 @@ private extension Array {
 
 private extension Color {
     /// Creates a SwiftUI `Color` from a CSS-style hex string (e.g. `"#FF5733"`).
-    /// Supports 6-character hex with or without a leading `#`.
+    /// Uses the shared `HexColor` parser so it matches the PDF exporter exactly.
+    /// Invalid strings fall back to black.
     init(hex: String) {
-        let cleaned = hex.hasPrefix("#") ? String(hex.dropFirst()) : hex
-        var value: UInt64 = 0
-        Scanner(string: cleaned).scanHexInt64(&value)
-        let r = Double((value & 0xFF0000) >> 16) / 255.0
-        let g = Double((value & 0x00FF00) >>  8) / 255.0
-        let b = Double( value & 0x0000FF       ) / 255.0
-        self.init(red: r, green: g, blue: b)
+        let c = HexColor.rgb(from: hex) ?? (r: 0, g: 0, b: 0)
+        self.init(red: c.r, green: c.g, blue: c.b)
     }
 }

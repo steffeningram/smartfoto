@@ -147,6 +147,11 @@ struct NewBookSheet: View {
             paperType: selectedPaperType
         )
         document.project = BookProject.new(spec: spec)
+        // The new project references no assets, so drop any image blobs imported
+        // before "Create Book" — otherwise they persist as orphaned data in the
+        // package, never referenced again.
+        document.pendingAssetData.removeAll()
+        document.pendingThumbnailData.removeAll()
         document.isNewlyCreated = false
         isPresented = false
     }

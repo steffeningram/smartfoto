@@ -11,6 +11,26 @@ enum BackgroundFill {
     static let white = BackgroundFill.color(hex: "#FFFFFF")
 }
 
+// MARK: - Hex parsing
+
+/// Shared parser for CSS-style hex colour strings, used by both the SwiftUI canvas
+/// (`Color`) and the Core Graphics PDF exporter (`CGColor`) so the two can't drift.
+enum HexColor {
+    /// Parses `"#RRGGBB"` or `"RRGGBB"` into RGB components in 0...1, or `nil` if
+    /// the string isn't a valid 6-digit hex colour.
+    static func rgb(from hex: String) -> (r: Double, g: Double, b: Double)? {
+        let cleaned = hex.hasPrefix("#") ? String(hex.dropFirst()) : hex
+        guard cleaned.count == 6 else { return nil }
+        var value: UInt64 = 0
+        guard Scanner(string: cleaned).scanHexInt64(&value) else { return nil }
+        return (
+            r: Double((value & 0xFF0000) >> 16) / 255.0,
+            g: Double((value & 0x00FF00) >> 8)  / 255.0,
+            b: Double( value & 0x0000FF)        / 255.0
+        )
+    }
+}
+
 // MARK: - Codable
 
 extension BackgroundFill: Codable {

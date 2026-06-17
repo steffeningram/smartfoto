@@ -83,9 +83,12 @@ struct BookSpec: Codable, Equatable {
 
     /// Returns a human-readable violation string if `count` is invalid, or `nil` if valid.
     func pageCountViolation(for count: Int) -> String? {
+        // Check order matches `isValidPageCount` so the surfaced message reflects
+        // the primary violation (e.g. an odd count over the max reads as "even",
+        // not "maximum").
         if count < BookSpec.minPages { return "Minimum \(BookSpec.minPages) pages required" }
-        if count > maxPages() { return "Maximum \(maxPages()) pages for \(paperType.displayName)" }
         if !count.isMultiple(of: 2) { return "Page count must be even" }
+        if count > maxPages() { return "Maximum \(maxPages()) pages for \(paperType.displayName)" }
         return nil
     }
 

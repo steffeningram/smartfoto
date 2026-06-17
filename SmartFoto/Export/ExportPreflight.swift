@@ -202,6 +202,9 @@ enum ExportPreflight {
         // A full-bleed frame is defined as one whose normalized rect equals [0,1]×[0,1].
         guard let template = LayoutTemplate.template(for: page.templateID) else { return issues }
         for frame in page.frames {
+            // Only warn about frames that actually contain a photo — an empty
+            // slot has no content that could be clipped by the trim.
+            guard frame.assetID != nil else { continue }
             guard frame.slotIndex < template.frameRects.count else { continue }
             let normRect = template.frameRects[frame.slotIndex].cgRect
             let isFullBleed = (normRect.minX <= 0.0 && normRect.minY <= 0.0 &&

@@ -120,6 +120,8 @@ enum PDFExporter {
         let assetMap: [UUID: Asset] = Dictionary(
             uniqueKeysWithValues: project.assets.map { ($0.id, $0) }
         )
+        // Decode each image at most once across the whole export.
+        let cache = ImageCache()
 
         // Render each page.
         for page in pages {
@@ -128,6 +130,7 @@ enum PDFExporter {
                 context: ctx,
                 document: document,
                 assetMap: assetMap,
+                cache: cache,
                 trimW: trimW,
                 trimH: trimH,
                 bleedPt: bleedPt,
@@ -240,27 +243,40 @@ enum PDFExporter {
         ctx.setFillColor(white)
         ctx.fill(fullSheetRect)
 
-        // 2. Render back-cover panel (leftPage).
+        // 2. Fill panel backgrounds across the FULL sheet height (partitioned at
+        //    the spine folds) so background colours reach the trimmed/wrapped
+        //    edges with no white strips. `.none` backgrounds stay white.
+        let sheetTLHeight = coverLayout.sheetSize.height
+        let backRegion  = CGRect(x: 0, y: 0,
+                                 width: coverLayout.backSpineFoldX, height: sheetTLHeight)
+        let spineRegion = CGRect(x: coverLayout.backSpineFoldX, y: 0,
+                                 width: coverLayout.frontSpineFoldX - coverLayout.backSpineFoldX,
+                                 height: sheetTLHeight)
+        let frontRegion = CGRect(x: coverLayout.frontSpineFoldX, y: 0,
+                                 width: coverLayout.sheetSize.width - coverLayout.frontSpineFoldX,
+                                 height: sheetTLHeight)
+        drawBackground(coverSpread.leftPage.background,  in: backRegion,  context: ctx, colorSpace: srgb)
+        drawBackground(coverSpread.rightPage.background, in: spineRegion, context: ctx, colorSpace: srgb)
+        drawBackground(coverSpread.rightPage.background, in: frontRegion, context: ctx, colorSpace: srgb)
+
+        // 3. Render cover panel content (photos + text) into the trim panels.
+        //    Cover photos fill the trim panel only; extending them into the wrap
+        //    is a future enhancement (see doc comment), so bleedExpansion is 0.
+        let cache = ImageCache()
         drawCoverPanel(
             page: coverSpread.leftPage,
             panelRect: coverLayout.backPanelRect,
-            document: document,
-            assetMap: assetMap,
-            context: ctx,
-            colorSpace: srgb
+            document: document, assetMap: assetMap, cache: cache,
+            context: ctx, colorSpace: srgb
         )
-
-        // 3. Render front-cover panel (rightPage).
         drawCoverPanel(
             page: coverSpread.rightPage,
             panelRect: coverLayout.frontPanelRect,
-            document: document,
-            assetMap: assetMap,
-            context: ctx,
-            colorSpace: srgb
+            document: document, assetMap: assetMap, cache: cache,
+            context: ctx, colorSpace: srgb
         )
 
-        // 4. Render spine panel.
+        // 4. Render the spine title (its background is part of `spineRegion` above).
         drawSpinePanel(
             coverSpread: coverSpread,
             spineRect: coverLayout.spinePanelRect,
@@ -284,57 +300,29 @@ enum PDFExporter {
     ///
     /// The `panelRect` is in top-left coordinate space (post-CTM-flip), so
     /// `CanvasGeometry.frame(for:in:)` can be used directly.
+    ///
+    /// Backgrounds are filled by the caller across the full sheet (for bleed); this
+    /// only draws the panel's photos and text, sharing `drawPageContent` with the
+    /// interior renderer so the two can't drift.
     private static func drawCoverPanel(
         page: Page,
         panelRect: CGRect,
         document: SmartFotoDocument,
         assetMap: [UUID: Asset],
+        cache: ImageCache,
         context ctx: CGContext,
         colorSpace: CGColorSpace
     ) {
-        // 1. Draw the page background fill within the panel rect.
-        drawBackground(page.background, in: panelRect, context: ctx, colorSpace: colorSpace)
-
-        // 2. Look up the layout template.
-        let template = LayoutTemplate.template(for: page.templateID)
-
-        // 3. Draw photo frames: project normalized rects into the panel rect.
-        for frame in page.frames {
-            guard
-                let assetID = frame.assetID,
-                let asset   = assetMap[assetID]
-            else { continue }
-
-            let normRect: CGRect
-            if let t = template, frame.slotIndex < t.frameRects.count {
-                normRect = t.frameRects[frame.slotIndex].cgRect
-            } else {
-                normRect = CGRect(x: 0, y: 0, width: 1, height: 1)
-            }
-
-            // Project into the panel rect (top-left coords).
-            let frameRect = CanvasGeometry.frame(for: normRect, in: panelRect)
-
-            guard let imageData = document.pendingAssetData[asset.relativePath] else {
-                continue
-            }
-
-            drawImage(
-                data: imageData,
-                asset: asset,
-                frame: frame,
-                frameRect: frameRect,
-                context: ctx,
-                colorSpace: colorSpace
-            )
-        }
-
-        // 4. Draw text elements.
-        for text in page.texts {
-            let normRect = text.rect.cgRect
-            let textRect = CanvasGeometry.frame(for: normRect, in: panelRect)
-            drawText(text, in: textRect, context: ctx, colorSpace: colorSpace)
-        }
+        drawPageContent(
+            page,
+            contentBounds: panelRect,
+            bleedExpansion: 0,
+            document: document,
+            assetMap: assetMap,
+            cache: cache,
+            context: ctx,
+            colorSpace: colorSpace
+        )
     }
 
     // MARK: - Spine Panel Rendering
@@ -358,10 +346,8 @@ enum PDFExporter {
         context ctx: CGContext,
         colorSpace: CGColorSpace
     ) {
-        // Determine spine background: use front-cover page background if non-nil,
-        // otherwise fall back to white (already painted by the full-sheet fill).
-        let spineBackground = coverSpread.rightPage.background
-        drawBackground(spineBackground, in: spineRect, context: ctx, colorSpace: colorSpace)
+        // The spine background is filled by the caller across the full sheet
+        // height (see `exportCover` step 2), so we only draw the title here.
 
         // Draw the title centered on the spine, rotated 90° CCW, if the spine is
         // wide enough to be legible (minimum practical width ≈ 10 pts ≈ 0.14").
@@ -459,6 +445,7 @@ enum PDFExporter {
         context ctx: CGContext,
         document: SmartFotoDocument,
         assetMap: [UUID: Asset],
+        cache: ImageCache,
         trimW: CGFloat,
         trimH: CGFloat,
         bleedPt: CGFloat,
@@ -514,56 +501,97 @@ enum PDFExporter {
         ctx.setFillColor(white)
         ctx.fill(mediaRect)
 
-        // 2. Draw page background fill over the trim area (or full bleed for color fills).
-        drawBackground(page.background, in: trimRect, context: ctx, colorSpace: colorSpace)
+        // 2. Draw the page background fill over the FULL bleed (mediaRect), not
+        //    just the trim — otherwise a coloured background leaves white strips
+        //    in the bleed that show after Blurb trims the page.
+        drawBackground(page.background, in: mediaRect, context: ctx, colorSpace: colorSpace)
 
-        // 3. Look up the layout template to get normalized frame rects.
+        // 3. Draw photo frames + text. Full-bleed frames are expanded into the
+        //    bleed (bleedPt) so edge-to-edge photos also reach the trimmed edge.
+        drawPageContent(
+            page,
+            contentBounds: trimRect,
+            bleedExpansion: bleedPt,
+            document: document,
+            assetMap: assetMap,
+            cache: cache,
+            context: ctx,
+            colorSpace: colorSpace
+        )
+
+        ctx.restoreGState()
+        ctx.endPDFPage()
+    }
+
+    // MARK: - Shared Page Content
+
+    /// Draws a page's photo frames and text elements into `contentBounds`
+    /// (top-left coordinate space). Shared by interior pages and cover panels so
+    /// the two renderers can't drift. Background fills are the caller's job.
+    ///
+    /// - Parameter bleedExpansion: amount (points) to extend frames whose edges
+    ///   touch the page boundary outward into the bleed, so full-bleed photos
+    ///   reach the trimmed edge. Pass `0` to disable (e.g. cover panels, where
+    ///   the wrap region is handled separately).
+    private static func drawPageContent(
+        _ page: Page,
+        contentBounds: CGRect,
+        bleedExpansion: CGFloat,
+        document: SmartFotoDocument,
+        assetMap: [UUID: Asset],
+        cache: ImageCache,
+        context ctx: CGContext,
+        colorSpace: CGColorSpace
+    ) {
         let template = LayoutTemplate.template(for: page.templateID)
 
-        // 4. Draw photo frames.
         for frame in page.frames {
             guard
                 let assetID = frame.assetID,
                 let asset   = assetMap[assetID]
             else { continue }
 
-            // Resolve the normalized rect for this slot from the template.
             let normRect: CGRect
             if let t = template, frame.slotIndex < t.frameRects.count {
                 normRect = t.frameRects[frame.slotIndex].cgRect
             } else {
-                // Fallback: full-bleed frame.
                 normRect = CGRect(x: 0, y: 0, width: 1, height: 1)
             }
 
-            // Project the normalized rect into the trim rect (top-left coords).
-            // CanvasGeometry.frame(for:in:) uses top-left convention — matches here.
-            let frameRect = CanvasGeometry.frame(for: normRect, in: trimRect)
-
-            // Load full-resolution image data.
-            guard let imageData = document.pendingAssetData[asset.relativePath] else {
-                continue
+            var frameRect = CanvasGeometry.frame(for: normRect, in: contentBounds)
+            if bleedExpansion > 0 {
+                frameRect = expandToBleed(frameRect, normRect: normRect, bleed: bleedExpansion)
             }
+
+            guard let imageData = document.pendingAssetData[asset.relativePath] else { continue }
 
             drawImage(
                 data: imageData,
                 asset: asset,
                 frame: frame,
                 frameRect: frameRect,
+                cache: cache,
                 context: ctx,
                 colorSpace: colorSpace
             )
         }
 
-        // 5. Draw text elements.
         for text in page.texts {
-            let normRect  = text.rect.cgRect
-            let textRect  = CanvasGeometry.frame(for: normRect, in: trimRect)
+            let textRect = CanvasGeometry.frame(for: text.rect.cgRect, in: contentBounds)
             drawText(text, in: textRect, context: ctx, colorSpace: colorSpace)
         }
+    }
 
-        ctx.restoreGState()
-        ctx.endPDFPage()
+    /// Extends a projected frame rect outward by `bleed` on any edge whose
+    /// normalized rect touches the page boundary (0 or 1). Top-left coordinates.
+    private static func expandToBleed(_ rect: CGRect, normRect: CGRect, bleed: CGFloat) -> CGRect {
+        let eps: CGFloat = 1e-6
+        var r = rect
+        if normRect.minX <= eps        { r.origin.x -= bleed; r.size.width  += bleed }
+        if normRect.maxX >= 1 - eps    { r.size.width  += bleed }
+        if normRect.minY <= eps        { r.origin.y -= bleed; r.size.height += bleed }
+        if normRect.maxY >= 1 - eps    { r.size.height += bleed }
+        return r
     }
 
     // MARK: - Background
@@ -601,19 +629,18 @@ enum PDFExporter {
         asset: Asset,
         frame: PhotoFrame,
         frameRect: CGRect,
+        cache: ImageCache,
         context ctx: CGContext,
         colorSpace: CGColorSpace
     ) {
         guard frameRect.width > 0, frameRect.height > 0 else { return }
 
-        // --- Decode CGImage ---
-        guard
-            let src = CGImageSourceCreateWithData(data as CFData, nil),
-            let rawImage = CGImageSourceCreateImageAtIndex(src, 0, nil)
-        else { return }
-
-        // Correct EXIF orientation.
-        let image = orientedImage(rawImage, source: src) ?? rawImage
+        // Decode once per asset (cached), with EXIF orientation applied by ImageIO.
+        guard let image = cache.orientedImage(
+            forKey: asset.relativePath,
+            data: data,
+            maxPixelSize: max(asset.pixelWidth, asset.pixelHeight)
+        ) else { return }
 
         let pixelSize = CGSize(
             width:  CGFloat(image.width),
@@ -776,118 +803,8 @@ enum PDFExporter {
     /// Converts a CSS-style hex color string (e.g. `"#FF0000"` or `"FF0000"`)
     /// to a `CGColor` in the given color space.
     static func cgColor(fromHex hex: String, colorSpace: CGColorSpace) -> CGColor? {
-        let h = hex.hasPrefix("#") ? String(hex.dropFirst()) : hex
-        guard h.count == 6, let value = UInt32(h, radix: 16) else { return nil }
-        let r = CGFloat((value >> 16) & 0xFF) / 255.0
-        let g = CGFloat((value >>  8) & 0xFF) / 255.0
-        let b = CGFloat( value        & 0xFF) / 255.0
-        return CGColor(colorSpace: colorSpace, components: [r, g, b, 1.0])
-    }
-
-    /// Returns the EXIF orientation value for a given image source.
-    private static func exifOrientation(from source: CGImageSource) -> CGImagePropertyOrientation {
-        guard
-            let props = CGImageSourceCopyPropertiesAtIndex(source, 0, nil) as? [CFString: Any],
-            let raw   = props[kCGImagePropertyOrientation] as? UInt32,
-            let orient = CGImagePropertyOrientation(rawValue: raw)
-        else {
-            return .up
-        }
-        return orient
-    }
-
-    /// Returns a correctly-oriented `CGImage` by applying a transform for
-    /// the EXIF orientation tag in the image source.
-    ///
-    /// CoreGraphics does not automatically apply EXIF orientation when decoding
-    /// full-resolution images via `CGImageSourceCreateImageAtIndex`. We read the
-    /// orientation tag and rotate/flip the image manually using a bitmap context.
-    private static func orientedImage(
-        _ image: CGImage,
-        source: CGImageSource
-    ) -> CGImage? {
-        let orient = exifOrientation(from: source)
-        guard orient != .up else { return image }   // nothing to do
-
-        let w = image.width
-        let h = image.height
-
-        // Determine output dimensions after rotation.
-        let rotated90or270 = (orient == .left || orient == .leftMirrored ||
-                              orient == .right || orient == .rightMirrored)
-        let outW = rotated90or270 ? h : w
-        let outH = rotated90or270 ? w : h
-
-        guard
-            let cs  = image.colorSpace ?? CGColorSpace(name: CGColorSpace.sRGB),
-            let ctx = CGContext(
-                data:             nil,
-                width:            outW,
-                height:           outH,
-                bitsPerComponent: 8,
-                bytesPerRow:      0,
-                space:            cs,
-                bitmapInfo:       CGImageAlphaInfo.premultipliedLast.rawValue
-            )
-        else { return nil }
-
-        ctx.setAllowsAntialiasing(false)
-
-        // Build the correction transform for each EXIF orientation case.
-        //
-        // The context output is (outW × outH). We transform so that when we draw
-        // the raw image into CGRect(0,0,w,h), the visible result is correctly oriented.
-        // All transforms assume a CoreGraphics bottom-left-origin context.
-        //
-        // Reference: EXIF 2.3 spec, Table 1; Apple TN2162.
-        switch orient {
-        case .up:
-            break   // no-op, handled by the early return above
-
-        case .upMirrored:
-            // Flip horizontally: mirror along the vertical center line.
-            ctx.translateBy(x: CGFloat(outW), y: 0)
-            ctx.scaleBy(x: -1, y: 1)
-
-        case .down:
-            // Rotate 180°.
-            ctx.translateBy(x: CGFloat(outW), y: CGFloat(outH))
-            ctx.scaleBy(x: -1, y: -1)
-
-        case .downMirrored:
-            // Flip vertically: mirror along the horizontal center line.
-            ctx.translateBy(x: 0, y: CGFloat(outH))
-            ctx.scaleBy(x: 1, y: -1)
-
-        case .left:
-            // Rotate 90° CCW (outW = h, outH = w).
-            ctx.translateBy(x: 0, y: CGFloat(outH))
-            ctx.rotate(by: -CGFloat.pi / 2)
-
-        case .leftMirrored:
-            // Rotate 90° CCW + horizontal mirror.
-            ctx.translateBy(x: CGFloat(outW), y: CGFloat(outH))
-            ctx.rotate(by: -CGFloat.pi / 2)
-            ctx.scaleBy(x: -1, y: 1)
-
-        case .right:
-            // Rotate 90° CW (outW = h, outH = w).
-            ctx.translateBy(x: CGFloat(outW), y: 0)
-            ctx.rotate(by: CGFloat.pi / 2)
-
-        case .rightMirrored:
-            // Rotate 90° CW + horizontal mirror.
-            ctx.translateBy(x: 0, y: 0)
-            ctx.rotate(by: CGFloat.pi / 2)
-            ctx.scaleBy(x: 1, y: -1)
-            ctx.translateBy(x: 0, y: -CGFloat(outW))
-
-        @unknown default:
-            break
-        }
-
-        ctx.draw(image, in: CGRect(x: 0, y: 0, width: CGFloat(w), height: CGFloat(h)))
-        return ctx.makeImage()
+        guard let c = HexColor.rgb(from: hex) else { return nil }
+        return CGColor(colorSpace: colorSpace, components: [CGFloat(c.r), CGFloat(c.g), CGFloat(c.b), 1.0])
     }
 
     /// Maps `TextAlignmentValue` to `CTTextAlignment`.
@@ -897,5 +814,43 @@ enum PDFExporter {
         case .center:   return .center
         case .trailing: return .right
         }
+    }
+}
+
+// MARK: - ImageCache
+
+/// Per-export decode cache: each asset's full-resolution `CGImage` is decoded at
+/// most once (an asset reused across many pages was previously re-decoded every
+/// draw). EXIF orientation is applied by ImageIO via the thumbnail-with-transform
+/// path, which is correct for all eight orientations — including the mirrored
+/// ones that a hand-rolled affine transform got wrong.
+final class ImageCache {
+    private var images: [String: CGImage] = [:]
+
+    /// Returns the orientation-corrected, full-resolution image for `key`,
+    /// decoding and caching it on first request.
+    ///
+    /// - Parameter maxPixelSize: the image's largest pixel dimension; used so the
+    ///   ImageIO "thumbnail" is produced at full resolution. `0` (unknown) falls
+    ///   back to a plain decode without orientation correction.
+    func orientedImage(forKey key: String, data: Data, maxPixelSize: Int) -> CGImage? {
+        if let cached = images[key] { return cached }
+        guard let src = CGImageSourceCreateWithData(data as CFData, nil) else { return nil }
+
+        let image: CGImage?
+        if maxPixelSize > 0 {
+            let opts: [CFString: Any] = [
+                kCGImageSourceCreateThumbnailFromImageAlways: true,
+                kCGImageSourceCreateThumbnailWithTransform: true,
+                kCGImageSourceThumbnailMaxPixelSize: maxPixelSize
+            ]
+            image = CGImageSourceCreateThumbnailAtIndex(src, 0, opts as CFDictionary)
+                 ?? CGImageSourceCreateImageAtIndex(src, 0, nil)
+        } else {
+            image = CGImageSourceCreateImageAtIndex(src, 0, nil)
+        }
+
+        if let image { images[key] = image }
+        return image
     }
 }

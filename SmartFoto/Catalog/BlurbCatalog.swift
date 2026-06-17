@@ -22,7 +22,7 @@ struct BlurbSize: Codable, Identifiable {
 
 /// Loads and vends Blurb book size specifications from the bundled JSON resource.
 ///
-/// Usage: `BlurbCatalog.shared.sizes` or `BlurbCatalog.shared.size(id:)`
+/// Usage: `BlurbCatalog.shared.sizes` or `BlurbCatalog.shared.size(for:)`
 final class BlurbCatalog {
 
     // MARK: - Singleton
@@ -50,11 +50,6 @@ final class BlurbCatalog {
     // MARK: - Lookup
 
     /// Returns the `BlurbSize` with the given identifier, or `nil` if not found.
-    func size(id: String) -> BlurbSize? {
-        sizes.first { $0.id == id }
-    }
-
-    /// Preferred lookup method (used by `BookSpec`).
     func size(for id: String) -> BlurbSize? {
         sizes.first { $0.id == id }
     }
