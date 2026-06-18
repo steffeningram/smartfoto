@@ -88,9 +88,9 @@ struct TemplateInspector: View {
     // MARK: - Computed
 
     private var currentTemplateID: String {
-        editingLeftPage
-            ? document.project.spreads[spreadIndex].leftPage.templateID
-            : document.project.spreads[spreadIndex].rightPage.templateID
+        guard spreadIndex < document.project.spreads.count else { return "" }
+        let spread = document.project.spreads[spreadIndex]
+        return editingLeftPage ? spread.leftPage.templateID : spread.rightPage.templateID
     }
 
     // MARK: - Apply Template
@@ -119,29 +119,24 @@ private struct TemplateThumbnailView: View {
 
     var body: some View {
         VStack(spacing: 4) {
-            ZStack {
-                // Page background
-                Rectangle()
-                    .fill(Color.secondary.opacity(0.08))
-
-                // Frame rects as filled blocks
-                GeometryReader { geo in
-                    let size = geo.size
-                    ForEach(Array(template.frameRects.enumerated()), id: \.offset) { _, codable in
-                        let r = codable.cgRect
-                        Rectangle()
-                            .fill(isSelected
-                                  ? Color.accentColor.opacity(0.5)
-                                  : Color.secondary.opacity(0.3))
-                            .frame(
-                                width:  r.width  * size.width,
-                                height: r.height * size.height
-                            )
-                            .position(
-                                x: (r.minX + r.width  / 2) * size.width,
-                                y: (r.minY + r.height / 2) * size.height
-                            )
-                    }
+            // Draw the layout with Canvas: it rasterises the rects directly, so it
+            // can't hit SwiftUI's "invalid frame dimension" trap during LazyVGrid
+            // scroll recycling, and it's far cheaper than dozens of nested views.
+            Canvas { ctx, size in
+                ctx.fill(Path(CGRect(origin: .zero, size: size)),
+                         with: .color(Color.secondary.opacity(0.08)))
+                let fill = isSelected
+                    ? Color.accentColor.opacity(0.55)
+                    : Color.secondary.opacity(0.32)
+                for codable in template.frameRects {
+                    let r = codable.cgRect
+                    let rect = CGRect(
+                        x: r.minX * size.width,
+                        y: r.minY * size.height,
+                        width:  max(0, r.width)  * size.width,
+                        height: max(0, r.height) * size.height
+                    )
+                    ctx.fill(Path(roundedRect: rect, cornerRadius: 1), with: .color(fill))
                 }
             }
             .frame(width: 60, height: 76)
