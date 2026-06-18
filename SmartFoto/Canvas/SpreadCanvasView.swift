@@ -151,12 +151,18 @@ struct SpreadCanvasView: View {
 
     // MARK: - Photo Drop Handling
 
-    /// Handles photos dropped onto a frame. One photo fills just that cell;
-    /// several photos trigger an auto-arrange that picks an N-up layout and fills
-    /// every cell in order (SmartAlbums-style quick placement).
+    /// Handles photos dropped onto a frame, SmartAlbums-style:
+    /// - dropping a single photo onto an **empty** cell fills just that cell;
+    /// - dropping onto an **occupied** cell, or dropping several photos at once,
+    ///   adds the photo(s) to the page and re-arranges the layout (1→2→3→4-up)
+    ///   so you can build a multi-photo page by dragging one picture at a time.
     private func handlePhotoDrop(_ ids: [UUID], intoFrameIndex frameIndex: Int, isLeft: Bool) {
         guard !ids.isEmpty else { return }
-        if ids.count == 1 {
+        let page = isLeft ? spread.leftPage : spread.rightPage
+        let targetOccupied = frameIndex < page.frames.count
+            && page.frames[frameIndex].assetID != nil
+
+        if ids.count == 1 && !targetOccupied {
             assign(ids[0], toFrameIndex: frameIndex, isLeft: isLeft)
         } else {
             autoArrange(adding: ids, isLeft: isLeft)
@@ -178,21 +184,29 @@ struct SpreadCanvasView: View {
 
     /// Combines the photos already on the page with the newly dropped ones, picks
     /// an N-up layout for the total (capped at 4 cells), and fills the cells in
-    /// order. Existing crops are reset to aspect-fill since slots are re-derived.
+    /// order. Already-placed photos keep their crop/zoom (their transform is
+    /// carried forward); newly added photos get the aspect-fill baseline. With the
+    /// resolution-independent transform model a preserved transform stays valid at
+    /// the new cell's size, so rearranging crops rather than re-fits.
     private func autoArrange(adding ids: [UUID], isLeft: Bool) {
         guard spreadIndex < document.project.spreads.count else { return }
         var page = isLeft ? spread.leftPage : spread.rightPage
 
-        var assigned = page.frames.compactMap { $0.assetID }
-        for id in ids where !assigned.contains(id) { assigned.append(id) }
-        guard !assigned.isEmpty else { return }
+        // Existing (asset, crop) pairs in slot order, then the new photos.
+        var placed: [(id: UUID, transform: PhotoTransform)] = page.frames
+            .compactMap { f in f.assetID.map { (id: $0, transform: f.transform) } }
+        let existing = Set(placed.map { $0.id })
+        for id in ids where !existing.contains(id) {
+            placed.append((id: id, transform: .identity))
+        }
+        guard !placed.isEmpty else { return }
 
-        let count = max(1, min(assigned.count, 4))
+        let count = max(1, min(placed.count, 4))
         let template = LayoutTemplate.template(forPhotoCount: count)
         var frames = template.reflowedFrames(from: [])
-        for (i, id) in assigned.prefix(frames.count).enumerated() {
-            frames[i].assetID = id
-            frames[i].transform = .identity
+        for (i, item) in placed.prefix(frames.count).enumerated() {
+            frames[i].assetID = item.id
+            frames[i].transform = item.transform
         }
         page.templateID = template.id
         page.frames = frames
