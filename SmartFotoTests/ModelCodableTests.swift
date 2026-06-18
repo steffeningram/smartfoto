@@ -127,8 +127,16 @@ final class ModelCodableTests: XCTestCase {
         }
     }
 
-    func testBuiltInTemplateCount() {
-        XCTAssertEqual(LayoutTemplate.builtIn.count, 6)
+    func testBuiltInCoversAllPhotoCounts() {
+        // The library should be rich (grids, strips, hero, mosaics) and provide at
+        // least one layout for every photo count 1…16 so auto-arrange/cycling work.
+        XCTAssertGreaterThanOrEqual(LayoutTemplate.builtIn.count, 30)
+        for count in 1...16 {
+            XCTAssertTrue(
+                LayoutTemplate.builtIn.contains { $0.slotCount == count },
+                "Expected at least one template with \(count) slots"
+            )
+        }
     }
 
     func testLayoutTemplateLookup() {
@@ -152,11 +160,11 @@ final class ModelCodableTests: XCTestCase {
         XCTAssertFalse(sizes.isEmpty, "BlurbCatalog must load at least one size")
     }
 
-    func testBlurbCatalogLookupByID() {
-        let size = BlurbCatalog.shared.size(for: "standard-portrait-8x10")
-        XCTAssertNotNil(size, "standard-portrait-8x10 must be present in the catalog")
-        XCTAssertEqual(size?.trimWidthInches,  8.0,  accuracy: 0.001)
-        XCTAssertEqual(size?.trimHeightInches, 10.0, accuracy: 0.001)
+    func testBlurbCatalogLookupByID() throws {
+        let size = try XCTUnwrap(BlurbCatalog.shared.size(for: "standard-portrait-8x10"),
+                                 "standard-portrait-8x10 must be present in the catalog")
+        XCTAssertEqual(size.trimWidthInches,  8.0,  accuracy: 0.001)
+        XCTAssertEqual(size.trimHeightInches, 10.0, accuracy: 0.001)
     }
 
     func testBlurbCatalogUnknownIDReturnsNil() {
