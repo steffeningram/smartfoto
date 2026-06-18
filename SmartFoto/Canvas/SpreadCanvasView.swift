@@ -111,6 +111,8 @@ struct SpreadCanvasView: View {
             layoutButton("rectangle.split.2x1.fill",  LayoutTemplate.twoUpVerticalID,  currentTemplateID, isLeft, "2 photos")
             layoutButton("rectangle.split.3x1.fill",  LayoutTemplate.threeUpID,        currentTemplateID, isLeft, "3 photos")
             layoutButton("square.grid.2x2.fill",      LayoutTemplate.fourUpGridID,     currentTemplateID, isLeft, "4 photos")
+            layoutButton("square.grid.3x2.fill",      LayoutTemplate.sixGridID,        currentTemplateID, isLeft, "6 photos")
+            layoutButton("square.grid.3x3.fill",      LayoutTemplate.nineGridID,       currentTemplateID, isLeft, "9 photos")
         }
         .padding(4)
         .background(.thinMaterial, in: Capsule())
@@ -201,7 +203,7 @@ struct SpreadCanvasView: View {
         }
         guard !placed.isEmpty else { return }
 
-        let count = max(1, min(placed.count, 4))
+        let count = max(1, min(placed.count, 16))
         let template = LayoutTemplate.template(forPhotoCount: count)
         var frames = template.reflowedFrames(from: [])
         for (i, item) in placed.prefix(frames.count).enumerated() {
