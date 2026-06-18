@@ -149,6 +149,58 @@ struct SpreadCanvasView: View {
         }
     }
 
+    // MARK: - Photo Drop Handling
+
+    /// Handles photos dropped onto a frame. One photo fills just that cell;
+    /// several photos trigger an auto-arrange that picks an N-up layout and fills
+    /// every cell in order (SmartAlbums-style quick placement).
+    private func handlePhotoDrop(_ ids: [UUID], intoFrameIndex frameIndex: Int, isLeft: Bool) {
+        guard !ids.isEmpty else { return }
+        if ids.count == 1 {
+            assign(ids[0], toFrameIndex: frameIndex, isLeft: isLeft)
+        } else {
+            autoArrange(adding: ids, isLeft: isLeft)
+        }
+    }
+
+    /// Assigns a single photo to one existing cell. `.identity` is the aspect-fill
+    /// baseline in the relative-zoom transform model, so the photo lands cropped
+    /// to the frame (matching the PDF export).
+    private func assign(_ id: UUID, toFrameIndex frameIndex: Int, isLeft: Bool) {
+        guard spreadIndex < document.project.spreads.count,
+              document.project.assets.contains(where: { $0.id == id }) else { return }
+        let binding = frameBinding(spreadSide: isLeft ? .left : .right, frameIndex: frameIndex)
+        var frame = binding.wrappedValue
+        frame.assetID = id
+        frame.transform = .identity
+        binding.wrappedValue = frame
+    }
+
+    /// Combines the photos already on the page with the newly dropped ones, picks
+    /// an N-up layout for the total (capped at 4 cells), and fills the cells in
+    /// order. Existing crops are reset to aspect-fill since slots are re-derived.
+    private func autoArrange(adding ids: [UUID], isLeft: Bool) {
+        guard spreadIndex < document.project.spreads.count else { return }
+        var page = isLeft ? spread.leftPage : spread.rightPage
+
+        var assigned = page.frames.compactMap { $0.assetID }
+        for id in ids where !assigned.contains(id) { assigned.append(id) }
+        guard !assigned.isEmpty else { return }
+
+        let count = max(1, min(assigned.count, 4))
+        let template = LayoutTemplate.template(forPhotoCount: count)
+        var frames = template.reflowedFrames(from: [])
+        for (i, id) in assigned.prefix(frames.count).enumerated() {
+            frames[i].assetID = id
+            frames[i].transform = .identity
+        }
+        page.templateID = template.id
+        page.frames = frames
+
+        if isLeft { document.project.spreads[spreadIndex].leftPage = page }
+        else      { document.project.spreads[spreadIndex].rightPage = page }
+    }
+
     // MARK: - Page View
 
     @ViewBuilder
@@ -174,7 +226,10 @@ struct SpreadCanvasView: View {
                     assets: document.project.assets,
                     document: document,
                     isSelected: selectedFrameID == frame.id,
-                    onSelect: { selectedFrameID = frame.id }
+                    onSelect: { selectedFrameID = frame.id },
+                    onDropPhotos: { idx, ids in
+                        handlePhotoDrop(ids, intoFrameIndex: idx, isLeft: isLeft)
+                    }
                 )
                 .frame(width: frameRect.width, height: frameRect.height)
                 .position(
@@ -376,12 +431,3 @@ private extension Array {
 
 // MARK: - Color(hex:)
 
-private extension Color {
-    /// Creates a SwiftUI `Color` from a CSS-style hex string (e.g. `"#FF5733"`).
-    /// Uses the shared `HexColor` parser so it matches the PDF exporter exactly.
-    /// Invalid strings fall back to black.
-    init(hex: String) {
-        let c = HexColor.rgb(from: hex) ?? (r: 0, g: 0, b: 0)
-        self.init(red: c.r, green: c.g, blue: c.b)
-    }
-}

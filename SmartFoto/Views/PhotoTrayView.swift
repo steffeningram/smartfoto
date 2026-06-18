@@ -13,6 +13,9 @@ struct PhotoTrayView: View {
     @Binding var document: SmartFotoDocument
 
     @State private var isImporting = false
+    /// Photos the user has selected (click to toggle). Dragging any selected photo
+    /// drags the whole selection, so several can be dropped onto a page at once.
+    @State private var selection: Set<UUID> = []
 
     private let columns = [
         GridItem(.adaptive(minimum: 72, maximum: 120), spacing: 8)
@@ -77,14 +80,43 @@ struct PhotoTrayView: View {
     }
 
     private var assetGrid: some View {
-        ScrollView {
-            LazyVGrid(columns: columns, spacing: 8) {
-                ForEach(document.project.assets) { asset in
-                    AssetThumbnailView(asset: asset, document: $document)
-                }
+        VStack(spacing: 0) {
+            if selection.count > 1 {
+                Text("\(selection.count) selected — drag onto a page")
+                    .font(.caption2)
+                    .foregroundStyle(.secondary)
+                    .frame(maxWidth: .infinity)
+                    .padding(.vertical, 4)
+                    .background(Color.accentColor.opacity(0.12))
             }
-            .padding(8)
+            ScrollView {
+                LazyVGrid(columns: columns, spacing: 8) {
+                    ForEach(document.project.assets) { asset in
+                        AssetThumbnailView(
+                            asset: asset,
+                            document: $document,
+                            isSelected: selection.contains(asset.id),
+                            dragPayload: dragPayload(for: asset)
+                        )
+                        .onTapGesture { toggleSelection(asset.id) }
+                    }
+                }
+                .padding(8)
+            }
         }
+    }
+
+    /// The drag payload for an asset: if it's part of a multi-selection, carry the
+    /// whole selection (comma-separated ids) so dropping places them all at once.
+    private func dragPayload(for asset: Asset) -> String {
+        if selection.contains(asset.id) && selection.count > 1 {
+            return selection.map(\.uuidString).joined(separator: ",")
+        }
+        return asset.id.uuidString
+    }
+
+    private func toggleSelection(_ id: UUID) {
+        if selection.contains(id) { selection.remove(id) } else { selection.insert(id) }
     }
 
     // MARK: - Import Handling
@@ -103,6 +135,8 @@ struct PhotoTrayView: View {
 struct AssetThumbnailView: View {
     let asset: Asset
     @Binding var document: SmartFotoDocument
+    var isSelected: Bool = false
+    var dragPayload: String = ""
 
     var thumbnail: NSImage? {
         guard let data = document.pendingThumbnailData[asset.thumbnailRelativePath] else { return nil }
@@ -128,9 +162,13 @@ struct AssetThumbnailView: View {
             .frame(width: 80, height: 80)
             .clipped()
             .cornerRadius(4)
-            // Make draggable for M4 canvas drop
-            .draggable(asset.id.uuidString)
-            // TODO: M4 - Use NSItemProvider with custom UTType for canvas drop target
+            .overlay(
+                RoundedRectangle(cornerRadius: 4)
+                    .stroke(Color.accentColor, lineWidth: isSelected ? 3 : 0)
+            )
+            // Dragging carries either this photo or, if it's part of a
+            // multi-selection, the whole selection (comma-separated ids).
+            .draggable(dragPayload.isEmpty ? asset.id.uuidString : dragPayload)
 
             Text(asset.originalFileName)
                 .font(.caption2)

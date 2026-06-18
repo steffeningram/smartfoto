@@ -112,19 +112,17 @@ struct SpreadListView: View {
         let leftPageNum  = index == 0 ? "BC" : "\(index * 2 - 1)"
         let rightPageNum = index == 0 ? "FC" : "\(index * 2)"
 
-        return HStack(spacing: 10) {
-            // Left page thumbnail
-            pageThumbnail(page: spread.leftPage, label: leftPageNum)
-
-            // Right page thumbnail
-            pageThumbnail(page: spread.rightPage, label: rightPageNum)
+        return HStack(spacing: 8) {
+            // Live two-page preview (back|front for the cover).
+            pageThumbnail(page: spread.leftPage)
+            pageThumbnail(page: spread.rightPage)
 
             VStack(alignment: .leading, spacing: 2) {
                 Text(spread.isCover ? "Cover" : "Pages \(leftPageNum)–\(rightPageNum)")
                     .font(.subheadline)
                     .fontWeight(spread.isCover ? .semibold : .regular)
 
-                Text("Template: \(spread.leftPage.templateID)")
+                Text(spread.isCover ? "Back · Front" : "Pages \(leftPageNum)–\(rightPageNum)")
                     .font(.caption)
                     .foregroundStyle(.secondary)
             }
@@ -134,18 +132,16 @@ struct SpreadListView: View {
         .padding(.vertical, 4)
     }
 
-    private func pageThumbnail(page: Page, label: String) -> some View {
-        ZStack {
-            Rectangle()
-                .fill(Color.secondary.opacity(0.15))
-                .frame(width: 36, height: 48)
-                .cornerRadius(3)
-
-            Text(label)
-                .font(.caption2)
-                .foregroundStyle(.secondary)
-        }
-        // TODO: M4 - Render actual page content thumbnail here
+    /// A small live preview of a page, sized to the book's trim aspect ratio.
+    private func pageThumbnail(page: Page) -> some View {
+        let trim = spec.trimSize
+        let h: CGFloat = 52
+        let w = max(20, h * CGFloat(trim.width / max(trim.height, 0.01)))
+        return PagePreviewView(page: page, assets: document.project.assets, document: document)
+            .frame(width: w, height: h)
+            .background(Color.white)
+            .clipShape(RoundedRectangle(cornerRadius: 3))
+            .overlay(RoundedRectangle(cornerRadius: 3).stroke(Color.secondary.opacity(0.3)))
     }
 
     // MARK: - Actions

@@ -37,6 +37,9 @@ struct FrameView: View {
     let isSelected: Bool
     /// Called when the user taps the frame to select it.
     let onSelect: () -> Void
+    /// Called when one or more photos are dropped on this frame. The parent
+    /// decides whether to fill just this cell or auto-arrange the page.
+    let onDropPhotos: (_ frameIndex: Int, _ assetIDs: [UUID]) -> Void
 
     // MARK: - Gesture state
 
@@ -92,9 +95,9 @@ struct FrameView: View {
             .gesture(panGesture(frameSize: frameSize))
             // Zoom gesture (only active on selected, assigned frames)
             .gesture(zoomGesture(frameSize: frameSize))
-            // Drop target: accepts String (asset UUID string)
+            // Drop target: accepts String (one or more comma-separated UUIDs)
             .dropDestination(for: String.self) { items, _ in
-                handleDrop(items: items, frameSize: frameSize)
+                handleDrop(items: items)
             } isTargeted: { targeted in
                 isDragOver = targeted
             }
@@ -230,20 +233,17 @@ struct FrameView: View {
 
     // MARK: - Drop Handling
 
-    private func handleDrop(items: [String], frameSize: CGSize) -> Bool {
-        guard let uuidString = items.first,
-              let assetID = UUID(uuidString: uuidString),
-              let asset = assets.first(where: { $0.id == assetID })
-        else { return false }
-
-        frame.assetID = assetID
-        // Apply default aspect-fill transform
-        let imgSize = CGSize(width: CGFloat(asset.pixelWidth),
-                             height: CGFloat(asset.pixelHeight))
-        frame.transform = CanvasGeometry.defaultAspectFillTransform(
-            imagePixelSize: imgSize,
-            frameSize: frameSize
-        )
+    /// Parses the drop payload (one item per dragged thumbnail; each item may be a
+    /// comma-separated list of UUIDs when a multi-selection is dragged), filters to
+    /// known assets, and hands the ordered list to the parent. The parent decides
+    /// whether to fill just this cell (one photo) or auto-arrange the page (several).
+    private func handleDrop(items: [String]) -> Bool {
+        let ids = items
+            .flatMap { $0.split(separator: ",") }
+            .compactMap { UUID(uuidString: String($0).trimmingCharacters(in: .whitespaces)) }
+            .filter { id in assets.contains { $0.id == id } }
+        guard !ids.isEmpty else { return false }
+        onDropPhotos(frameIndex, ids)
         return true
     }
 
