@@ -1,0 +1,56 @@
+name: SmartFoto
+
+options:
+  bundleIdPrefix: com.smartfoto
+  deploymentTarget:
+    macOS: "14.0"
+  xcodeVersion: "15.0"
+  createIntermediateGroups: true
+  generateEmptyDirectories: true
+
+settings:
+  base:
+    SWIFT_VERSION: "5.9"
+    MACOSX_DEPLOYMENT_TARGET: "14.0"
+
+targets:
+  SmartFoto:
+    type: application
+    platform: macOS
+    deploymentTarget: "14.0"
+    sources:
+      - path: SmartFoto
+        excludes:
+          - "**/*.md"
+          - "Resources/**"
+    resources:
+      - path: SmartFoto/Resources
+    # NOTE: Info.plist is a hand-maintained source file (it declares the
+    # com.smartfoto.project document UTType). It is referenced via INFOPLIST_FILE
+    # below, NOT via an `info:` block — an `info:` block makes XcodeGen GENERATE a
+    # minimal plist and clobber the document-type declarations.
+    settings:
+      base:
+        PRODUCT_BUNDLE_IDENTIFIER: com.smartfoto.app
+        PRODUCT_NAME: SmartFoto
+        SWIFT_VERSION: "5.9"
+        MACOSX_DEPLOYMENT_TARGET: "14.0"
+        INFOPLIST_FILE: SmartFoto/Info.plist
+        CODE_SIGN_STYLE: Automatic
+    dependencies: []
+
+  SmartFotoTests:
+    type: bundle.unit-test
+    platform: macOS
+    deploymentTarget: "14.0"
+    sources:
+      - path: SmartFotoTests
+    settings:
+      base:
+        PRODUCT_BUNDLE_IDENTIFIER: com.smartfoto.tests
+        SWIFT_VERSION: "5.9"
+        MACOSX_DEPLOYMENT_TARGET: "14.0"
+        TEST_HOST: $(BUILT_PRODUCTS_DIR)/SmartFoto.app/Contents/MacOS/SmartFoto
+        BUNDLE_LOADER: $(TEST_HOST)
+    dependencies:
+      - target: SmartFoto

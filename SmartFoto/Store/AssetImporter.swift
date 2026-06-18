@@ -1,0 +1,130 @@
+import Foundation
+import CoreGraphics
+import ImageIO
+
+// MARK: - ImportResult
+
+/// Result of importing a set of image files into the document.
+struct ImportResult {
+    /// Newly created Asset records.
+    var assets: [Asset]
+    /// Raw image data keyed by `Asset.relativePath` filename (for `pendingAssetData`).
+    var assetData: [String: Data]
+    /// Thumbnail image data keyed by `Asset.thumbnailRelativePath` filename (for `pendingThumbnailData`).
+    var thumbnailData: [String: Data]
+}
+
+// MARK: - AssetImporter
+
+/// Imports image files from the given URLs into an in-memory `ImportResult`.
+///
+/// The caller is responsible for merging the result into `SmartFotoDocument`:
+/// ```swift
+/// let result = AssetImporter.importAssets(from: urls)
+/// document.project.assets.append(contentsOf: result.assets)
+/// document.pendingAssetData.merge(result.assetData) { _, new in new }
+/// document.pendingThumbnailData.merge(result.thumbnailData) { _, new in new }
+/// ```
+///
+/// Since `SmartFotoDocument` is a value type, we return data blobs rather
+/// than writing directly into the document.
+enum AssetImporter {
+
+    static let thumbnailMaxDimension: Int = 400
+
+    /// Imports images from file URLs and returns an `ImportResult`.
+    ///
+    /// - Parameter urls: File URLs of images to import (must be accessible).
+    /// - Returns: `ImportResult` with new `Asset` records and their data blobs.
+    static func importAssets(from urls: [URL]) -> ImportResult {
+        var assets: [Asset] = []
+        var assetData: [String: Data] = [:]
+        var thumbnailData: [String: Data] = [:]
+
+        for url in urls {
+            guard let data = try? Data(contentsOf: url) else { continue }
+
+            let assetID = UUID()
+            let fileName = url.lastPathComponent
+            let assetFileName = "\(assetID.uuidString)_\(fileName)"
+            let thumbFileName = "\(assetID.uuidString)_thumb.jpg"
+
+            // Read image metadata via ImageIO
+            guard let source = CGImageSourceCreateWithData(data as CFData, nil) else { continue }
+
+            let pixelWidth: Int
+            let pixelHeight: Int
+            var captureDate: Date? = nil
+
+            if let props = CGImageSourceCopyPropertiesAtIndex(source, 0, nil) as? [CFString: Any] {
+                pixelWidth  = (props[kCGImagePropertyPixelWidth]  as? Int) ?? 0
+                pixelHeight = (props[kCGImagePropertyPixelHeight] as? Int) ?? 0
+
+                // Try EXIF date first, then TIFF
+                if let exif = props[kCGImagePropertyExifDictionary] as? [CFString: Any],
+                   let dateStr = exif[kCGImagePropertyExifDateTimeOriginal] as? String {
+                    captureDate = parseExifDate(dateStr)
+                } else if let tiff = props[kCGImagePropertyTIFFDictionary] as? [CFString: Any],
+                          let dateStr = tiff[kCGImagePropertyTIFFDateTime] as? String {
+                    captureDate = parseExifDate(dateStr)
+                }
+            } else {
+                pixelWidth = 0
+                pixelHeight = 0
+            }
+
+            // Generate thumbnail
+            let thumbOptions: [CFString: Any] = [
+                kCGImageSourceThumbnailMaxPixelSize: thumbnailMaxDimension,
+                kCGImageSourceCreateThumbnailFromImageAlways: true,
+                kCGImageSourceCreateThumbnailWithTransform: true
+            ]
+            var thumbData_: Data? = nil
+            if let thumbImage = CGImageSourceCreateThumbnailAtIndex(source, 0, thumbOptions as CFDictionary) {
+                thumbData_ = jpegData(from: thumbImage)
+            }
+
+            let asset = Asset(
+                id: assetID,
+                originalFileName: fileName,
+                relativePath: assetFileName,
+                thumbnailRelativePath: thumbFileName,
+                pixelWidth: pixelWidth,
+                pixelHeight: pixelHeight,
+                captureDate: captureDate
+            )
+
+            assets.append(asset)
+            assetData[assetFileName] = data
+            if let td = thumbData_ {
+                thumbnailData[thumbFileName] = td
+            }
+        }
+
+        return ImportResult(assets: assets, assetData: assetData, thumbnailData: thumbnailData)
+    }
+
+    // MARK: - Helpers
+
+    private static func parseExifDate(_ string: String) -> Date? {
+        // EXIF date format: "yyyy:MM:dd HH:mm:ss"
+        let formatter = DateFormatter()
+        formatter.dateFormat = "yyyy:MM:dd HH:mm:ss"
+        formatter.locale = Locale(identifier: "en_US_POSIX")
+        return formatter.date(from: string)
+    }
+
+    private static func jpegData(from cgImage: CGImage) -> Data? {
+        let mutableData = NSMutableData()
+        guard let destination = CGImageDestinationCreateWithData(
+            mutableData as CFMutableData,
+            "public.jpeg" as CFString,
+            1,
+            nil
+        ) else { return nil }
+        let options: [CFString: Any] = [kCGImageDestinationLossyCompressionQuality: 0.82]
+        CGImageDestinationAddImage(destination, cgImage, options as CFDictionary)
+        guard CGImageDestinationFinalize(destination) else { return nil }
+        return mutableData as Data
+    }
+}

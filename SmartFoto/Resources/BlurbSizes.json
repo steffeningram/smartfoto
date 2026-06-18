@@ -1,0 +1,105 @@
+[
+  {
+    "id": "small-square-7x7",
+    "displayName": "Small Square 7×7",
+    "trimWidthInches": 7.0,
+    "trimHeightInches": 7.0,
+    "bleedInches": 0.125,
+    "safeMarginInches": 0.25,
+    "supportedCoverTypes": ["softcover", "hardcoverImageWrap"],
+    "supportedPaperTypes": ["standard", "premiumLustre", "premiumMatte"],
+    "maxPagesByPaper": {
+      "standard": 440,
+      "premiumLustre": 240,
+      "premiumMatte": 240
+    }
+  },
+  {
+    "id": "standard-portrait-8x10",
+    "displayName": "Standard Portrait 8×10",
+    "trimWidthInches": 8.0,
+    "trimHeightInches": 10.0,
+    "bleedInches": 0.125,
+    "safeMarginInches": 0.25,
+    "supportedCoverTypes": ["softcover", "hardcoverImageWrap", "hardcoverDustJacket"],
+    "supportedPaperTypes": ["standard", "premiumLustre", "premiumMatte"],
+    "maxPagesByPaper": {
+      "standard": 440,
+      "premiumLustre": 240,
+      "premiumMatte": 240
+    }
+  },
+  {
+    "id": "standard-landscape-10x8",
+    "displayName": "Standard Landscape 10×8",
+    "trimWidthInches": 10.0,
+    "trimHeightInches": 8.0,
+    "bleedInches": 0.125,
+    "safeMarginInches": 0.25,
+    "supportedCoverTypes": ["softcover", "hardcoverImageWrap", "hardcoverDustJacket"],
+    "supportedPaperTypes": ["standard", "premiumLustre", "premiumMatte"],
+    "maxPagesByPaper": {
+      "standard": 440,
+      "premiumLustre": 240,
+      "premiumMatte": 240
+    }
+  },
+  {
+    "id": "large-square-12x12",
+    "displayName": "Large Square 12×12",
+    "trimWidthInches": 12.0,
+    "trimHeightInches": 12.0,
+    "bleedInches": 0.125,
+    "safeMarginInches": 0.25,
+    "supportedCoverTypes": ["softcover", "hardcoverImageWrap", "hardcoverDustJacket"],
+    "supportedPaperTypes": ["standard", "premiumLustre", "premiumMatte", "proLine"],
+    "maxPagesByPaper": {
+      "standard": 440,
+      "premiumLustre": 240,
+      "premiumMatte": 240,
+      "proLine": 240
+    }
+  },
+  {
+    "id": "large-landscape-13x11",
+    "displayName": "Large Landscape 13×11",
+    "trimWidthInches": 13.0,
+    "trimHeightInches": 11.0,
+    "bleedInches": 0.125,
+    "safeMarginInches": 0.25,
+    "supportedCoverTypes": ["softcover", "hardcoverImageWrap", "hardcoverDustJacket"],
+    "supportedPaperTypes": ["standard", "premiumLustre", "premiumMatte", "proLine"],
+    "maxPagesByPaper": {
+      "standard": 440,
+      "premiumLustre": 240,
+      "premiumMatte": 240,
+      "proLine": 240
+    }
+  },
+  {
+    "id": "large-format-portrait-8x10",
+    "displayName": "Large Format Portrait 8×10",
+    "trimWidthInches": 8.0,
+    "trimHeightInches": 10.0,
+    "bleedInches": 0.125,
+    "safeMarginInches": 0.25,
+    "supportedCoverTypes": ["hardcoverImageWrap"],
+    "supportedPaperTypes": ["proLine"],
+    "maxPagesByPaper": {
+      "proLine": 240
+    }
+  },
+  {
+    "id": "layflat-landscape-12x12",
+    "displayName": "Lay Flat 12×12",
+    "trimWidthInches": 12.0,
+    "trimHeightInches": 12.0,
+    "bleedInches": 0.125,
+    "safeMarginInches": 0.375,
+    "supportedCoverTypes": ["hardcoverImageWrap"],
+    "supportedPaperTypes": ["layFlat"],
+    "maxPagesByPaper": {
+      "layFlat": 110
+    }
+  }
+]
