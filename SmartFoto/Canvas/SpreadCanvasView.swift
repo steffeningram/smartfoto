@@ -37,6 +37,10 @@ struct SpreadCanvasView: View {
     /// Binding to the currently selected frame ID (shared with parent).
     @Binding var selectedFrameID: UUID?
 
+    /// Which page (left/right) is active for template switching, shared with the
+    /// parent's keyboard handler and the template inspector.
+    @Binding var selectedPageSide: PageSide
+
     /// Whether to show the bleed/safe-margin guide overlay.
     @State var showGuides: Bool = false
 
@@ -242,7 +246,10 @@ struct SpreadCanvasView: View {
                     assets: document.project.assets,
                     document: document,
                     isSelected: selectedFrameID == frame.id,
-                    onSelect: { selectedFrameID = frame.id },
+                    onSelect: {
+                        selectedFrameID = frame.id
+                        selectedPageSide = isLeft ? .left : .right
+                    },
                     onDropPhotos: { idx, ids in
                         handlePhotoDrop(ids, intoFrameIndex: idx, isLeft: isLeft)
                     }
@@ -268,9 +275,11 @@ struct SpreadCanvasView: View {
         .frame(width: pageSize.width, height: pageSize.height)
         .background(Color.white) // ensure white page base
         .shadow(color: .black.opacity(0.15), radius: pageShadowRadius, x: 0, y: 2)
-        // Deselect frame when clicking the page background
+        // Clicking the page background deselects the frame but keeps this page
+        // active, so ↑/↓ still switches templates for the page you clicked.
         .onTapGesture {
             selectedFrameID = nil
+            selectedPageSide = isLeft ? .left : .right
         }
     }
 

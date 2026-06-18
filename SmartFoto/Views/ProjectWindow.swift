@@ -9,17 +9,18 @@ import UniformTypeIdentifiers
 /// Uses a three-column `NavigationSplitView`:
 /// - **Sidebar**  – `PhotoTrayView`: imported assets / import button
 /// - **Content**  – `SpreadCanvasView`: the spread currently selected in the
-///   inspector. Shows a "select a spread" placeholder when nothing is selected.
+///   filmstrip. Shows a "select a spread" placeholder when nothing is selected.
 /// - **Detail**   – Stacked inspector:
-///     - `SpreadListView` (spread navigator / page-count badge)
 ///     - `TemplateInspector` (layout template picker, only when a spread is open)
 ///     - `BookSetupInspector` (book size / cover / paper)
+/// - **Bottom**   – `SpreadFilmstripView`: horizontal page-preview navigator with
+///   spread add/duplicate/delete controls and the page-count badge.
 ///
 /// ### Selection model
 /// `selectedSpreadIndex: Int?` is owned here and threaded as a `Binding` into
-/// both `SpreadListView` (so clicking a row opens the canvas) and into
-/// `SpreadCanvasView` / `TemplateInspector`. `selectedFrameID: UUID?` tracks
-/// which `PhotoFrame` is active for pan/zoom gestures.
+/// `SpreadFilmstripView` (click to select), `SpreadCanvasView`, and
+/// `TemplateInspector`. `selectedFrameID: UUID?` tracks which `PhotoFrame` is
+/// active for pan/zoom gestures; `selectedPageSide` tracks which page ↑/↓ targets.
 struct ProjectWindow: View {
 
     @Binding var document: SmartFotoDocument
@@ -32,6 +33,13 @@ struct ProjectWindow: View {
 
     /// UUID of the frame that is currently selected for pan/zoom interaction.
     @State private var selectedFrameID: UUID? = nil
+
+    /// Which page of the selected spread is active for layout switching.
+    @State private var selectedPageSide: PageSide = .left
+
+    /// Whether the canvas owns keyboard focus (drives ↑/↓ template and ←/→ spread
+    /// switching via `.onKeyPress`).
+    @FocusState private var canvasFocused: Bool
 
     // MARK: - Export state
 
@@ -110,15 +118,21 @@ struct ProjectWindow: View {
                 ExportPreviewView(pdfURL: url)
             }
         }
-        .safeAreaInset(edge: .bottom) {
-            if let msg = exportStatusMessage {
-                Text(msg)
-                    .font(.footnote)
-                    .foregroundStyle(.secondary)
-                    .padding(.horizontal)
-                    .padding(.vertical, 4)
-                    .frame(maxWidth: .infinity, alignment: .leading)
-                    .background(Color(NSColor.windowBackgroundColor).opacity(0.9))
+        .safeAreaInset(edge: .bottom, spacing: 0) {
+            VStack(spacing: 0) {
+                if let msg = exportStatusMessage {
+                    Text(msg)
+                        .font(.footnote)
+                        .foregroundStyle(.secondary)
+                        .padding(.horizontal)
+                        .padding(.vertical, 4)
+                        .frame(maxWidth: .infinity, alignment: .leading)
+                        .background(Color(NSColor.windowBackgroundColor).opacity(0.9))
+                }
+                SpreadFilmstripView(
+                    document: $document,
+                    selectedSpreadIndex: $selectedSpreadIndex
+                )
             }
         }
     }
@@ -131,8 +145,19 @@ struct ProjectWindow: View {
             SpreadCanvasView(
                 document: $document,
                 spreadIndex: idx,
-                selectedFrameID: $selectedFrameID
+                selectedFrameID: $selectedFrameID,
+                selectedPageSide: $selectedPageSide
             )
+            // Keyboard layout switching: ↑/↓ swaps the active page's template
+            // (count-matched), ←/→ moves between spreads. Requires canvas focus.
+            .focusable()
+            .focused($canvasFocused)
+            .onAppear { canvasFocused = true }
+            .onChange(of: selectedSpreadIndex) { _, _ in canvasFocused = true }
+            .onKeyPress(.upArrow)    { cycleTemplate(by: -1); return .handled }
+            .onKeyPress(.downArrow)  { cycleTemplate(by:  1); return .handled }
+            .onKeyPress(.leftArrow)  { cycleSpread(by: -1);   return .handled }
+            .onKeyPress(.rightArrow) { cycleSpread(by:  1);   return .handled }
         } else {
             VStack(spacing: 12) {
                 Spacer()
@@ -153,35 +178,62 @@ struct ProjectWindow: View {
 
     // MARK: - Inspector stack
 
+    /// The right inspector. Laid out as plain sibling panels (NOT a `ScrollView`
+    /// wrapping other scrollables): the template grid and the `Form`-based book
+    /// setup each scroll within their own bounded region. Nesting them inside an
+    /// outer `ScrollView` previously caused a layout cycle that hung/crashed the
+    /// app while scrolling the template gallery.
     @ViewBuilder
     private var inspectorStack: some View {
-        ScrollView {
-            LazyVStack(spacing: 0, pinnedViews: []) {
-                // Spread navigator
-                SpreadListView(
+        VStack(spacing: 0) {
+            // Template picker — shown only when a spread is open. Takes the
+            // available vertical space; its grid scrolls internally.
+            if let idx = selectedSpreadIndex, idx < spreads.count {
+                TemplateInspector(
                     document: $document,
-                    selectedSpreadIndex: $selectedSpreadIndex
+                    spreadIndex: idx,
+                    activeSide: $selectedPageSide
                 )
-                .frame(minHeight: 220, maxHeight: 380)
+                .layoutPriority(1)
 
                 Divider()
-
-                // Template picker — shown only when a spread is open
-                if let idx = selectedSpreadIndex, idx < spreads.count {
-                    TemplateInspector(
-                        document: $document,
-                        spreadIndex: idx
-                    )
-                    .frame(minHeight: 260)
-
-                    Divider()
-                }
-
-                // Book-level settings
-                BookSetupInspector(document: $document)
             }
+
+            // Book-level settings (a Form, scrolls within its own bounded height).
+            BookSetupInspector(document: $document)
+                .frame(maxHeight: 340)
         }
         .navigationTitle("Inspector")
+    }
+
+    // MARK: - Keyboard Layout Switching
+
+    /// ↑/↓: switch the active page to the next/previous template among those that
+    /// fit its current photo count (so no photo is dropped). Crops are preserved.
+    private func cycleTemplate(by step: Int) {
+        guard let idx = selectedSpreadIndex, idx < spreads.count else { return }
+        let page = selectedPageSide == .left
+            ? document.project.spreads[idx].leftPage
+            : document.project.spreads[idx].rightPage
+        let template = LayoutTemplate.cycle(
+            fromID: page.templateID,
+            photoCount: page.photoCount,
+            by: step
+        )
+        switch selectedPageSide {
+        case .left:  document.project.spreads[idx].leftPage.applyTemplate(template)
+        case .right: document.project.spreads[idx].rightPage.applyTemplate(template)
+        }
+    }
+
+    /// ←/→: move the selection to the previous/next spread (clamped to range).
+    private func cycleSpread(by step: Int) {
+        guard !spreads.isEmpty else { return }
+        let current = selectedSpreadIndex ?? 0
+        let next = min(max(current + step, 0), spreads.count - 1)
+        if next != selectedSpreadIndex {
+            selectedSpreadIndex = next
+        }
     }
 
     // MARK: - Export Pipeline

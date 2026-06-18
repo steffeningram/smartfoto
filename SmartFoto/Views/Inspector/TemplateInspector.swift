@@ -19,8 +19,9 @@ struct TemplateInspector: View {
     @Binding var document: SmartFotoDocument
     /// Index of the spread being edited.
     let spreadIndex: Int
-    /// Which page within the spread: `true` = left, `false` = right.
-    @State var editingLeftPage: Bool = true
+    /// Which page within the spread is active — shared with the canvas and the
+    /// keyboard layout switcher so all three agree on what ↑/↓ and taps target.
+    @Binding var activeSide: PageSide
 
     // MARK: - Body
 
@@ -77,9 +78,9 @@ struct TemplateInspector: View {
     // MARK: - Page Picker
 
     private var pagePicker: some View {
-        Picker("Page", selection: $editingLeftPage) {
-            Text("Left").tag(true)
-            Text("Right").tag(false)
+        Picker("Page", selection: $activeSide) {
+            Text("Left").tag(PageSide.left)
+            Text("Right").tag(PageSide.right)
         }
         .pickerStyle(.segmented)
         .labelsHidden()
@@ -90,21 +91,16 @@ struct TemplateInspector: View {
     private var currentTemplateID: String {
         guard spreadIndex < document.project.spreads.count else { return "" }
         let spread = document.project.spreads[spreadIndex]
-        return editingLeftPage ? spread.leftPage.templateID : spread.rightPage.templateID
+        return activeSide == .left ? spread.leftPage.templateID : spread.rightPage.templateID
     }
 
     // MARK: - Apply Template
 
     private func applyTemplate(_ template: LayoutTemplate) {
         guard spreadIndex < document.project.spreads.count else { return }
-        if editingLeftPage {
-            let old = document.project.spreads[spreadIndex].leftPage.frames
-            document.project.spreads[spreadIndex].leftPage.templateID = template.id
-            document.project.spreads[spreadIndex].leftPage.frames = template.reflowedFrames(from: old)
-        } else {
-            let old = document.project.spreads[spreadIndex].rightPage.frames
-            document.project.spreads[spreadIndex].rightPage.templateID = template.id
-            document.project.spreads[spreadIndex].rightPage.frames = template.reflowedFrames(from: old)
+        switch activeSide {
+        case .left:  document.project.spreads[spreadIndex].leftPage.applyTemplate(template)
+        case .right: document.project.spreads[spreadIndex].rightPage.applyTemplate(template)
         }
     }
 }

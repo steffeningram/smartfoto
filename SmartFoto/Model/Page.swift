@@ -1,6 +1,12 @@
 import Foundation
 import CoreGraphics
 
+/// Which page of a spread the user is currently acting on. Shared selection state
+/// between the canvas, the template inspector, and the keyboard layout switcher.
+enum PageSide {
+    case left, right
+}
+
 /// One physical page in the book.
 struct Page: Codable, Identifiable {
 
@@ -42,5 +48,23 @@ struct Page: Codable, Identifiable {
             PhotoFrame.makeEmpty(slotIndex: index)
         }
         return Page(templateID: templateID, frames: frames)
+    }
+
+    // MARK: - Derived
+
+    /// Number of frames that actually hold a photo (used to choose count-matched
+    /// layout alternatives when cycling templates).
+    var photoCount: Int {
+        frames.filter { $0.assetID != nil }.count
+    }
+
+    // MARK: - Layout
+
+    /// Switches this page to `template`, carrying existing photo assignments and
+    /// their crop transforms forward by slot via `LayoutTemplate.reflowedFrames`.
+    mutating func applyTemplate(_ template: LayoutTemplate) {
+        let old = frames
+        templateID = template.id
+        frames = template.reflowedFrames(from: old)
     }
 }

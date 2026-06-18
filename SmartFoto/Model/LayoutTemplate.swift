@@ -325,6 +325,23 @@ struct LayoutTemplate: Codable, Identifiable {
         return template(for: id) ?? builtIn[0]
     }
 
+    /// Returns the next/previous template among those whose slot count matches the
+    /// given photo count, advancing by `step` (e.g. +1 / -1) with wraparound. Used
+    /// by the ↑/↓ keyboard layout switcher so cycling never drops a photo. If there
+    /// is no other candidate for the count, the current template is returned.
+    static func cycle(fromID id: String, photoCount: Int, by step: Int) -> LayoutTemplate {
+        let slots = max(1, photoCount)
+        let candidates = builtIn.filter { $0.slotCount == slots }
+        guard !candidates.isEmpty else {
+            return template(for: id) ?? template(forPhotoCount: slots)
+        }
+        let current = candidates.firstIndex { $0.id == id } ?? 0
+        let count = candidates.count
+        // Swift's % can be negative; normalise into 0..<count.
+        let next = ((current + step) % count + count) % count
+        return candidates[next]
+    }
+
     /// The number of photo slots in this template.
     var slotCount: Int { frameRects.count }
 
