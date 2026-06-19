@@ -3,7 +3,7 @@ import CoreGraphics
 
 /// Which page of a spread the user is currently acting on. Shared selection state
 /// between the canvas, the template inspector, and the keyboard layout switcher.
-enum PageSide {
+enum PageSide: String, Codable {
     case left, right
 }
 
