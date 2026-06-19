@@ -26,6 +26,10 @@ struct SpreadFilmstripView: View {
     private var interiorPageCount: Int { spreads.filter { !$0.isCover }.count * 2 }
     private var pageCountIsValid: Bool { spec.isValidPageCount(interiorPageCount) }
 
+    /// Fixed height of the horizontal preview strip: 64pt thumbnail + the cell's
+    /// vertical padding + the page-range label + the strip's bottom padding.
+    private let cellStripHeight: CGFloat = 104
+
     // MARK: - Body
 
     var body: some View {
@@ -51,6 +55,12 @@ struct SpreadFilmstripView: View {
                     .padding(.horizontal, 12)
                     .padding(.bottom, 10)
                 }
+                // A horizontal ScrollView is greedy on the vertical axis: without a
+                // height cap it expands to fill whatever it's offered. As a bottom
+                // safe-area inset that let it balloon to nearly the full window,
+                // squishing the canvas columns into a sliver and floating the strip
+                // mid-window. Pin it to the cell height (64pt thumb + label + padding).
+                .frame(height: cellStripHeight)
                 .onChange(of: selectedSpreadIndex) { _, newValue in
                     guard let idx = newValue, idx < spreads.count else { return }
                     withAnimation(.easeInOut(duration: 0.2)) {
