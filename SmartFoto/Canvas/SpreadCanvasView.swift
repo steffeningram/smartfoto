@@ -97,62 +97,9 @@ struct SpreadCanvasView: View {
 
     @ViewBuilder
     private func pageColumn(page: Page, pageSize: CGSize, isLeft: Bool) -> some View {
-        VStack(spacing: 6) {
-            layoutBar(currentTemplateID: page.templateID, isLeft: isLeft)
-            pageView(page: page, pageSize: pageSize, isLeft: isLeft)
-        }
-    }
-
-    // MARK: - Quick Layout Switcher
-
-    /// A compact row of layout presets shown above each page. Tapping one changes
-    /// that page's layout instantly (1 / 2 / 3 / 4 photos), carrying existing
-    /// photos forward into the new cells.
-    @ViewBuilder
-    private func layoutBar(currentTemplateID: String, isLeft: Bool) -> some View {
-        HStack(spacing: 4) {
-            layoutButton("square.fill",               LayoutTemplate.fullBleedID,      currentTemplateID, isLeft, "1 photo")
-            layoutButton("rectangle.split.2x1.fill",  LayoutTemplate.twoUpVerticalID,  currentTemplateID, isLeft, "2 photos")
-            layoutButton("rectangle.split.3x1.fill",  LayoutTemplate.threeUpID,        currentTemplateID, isLeft, "3 photos")
-            layoutButton("square.grid.2x2.fill",      LayoutTemplate.fourUpGridID,     currentTemplateID, isLeft, "4 photos")
-            layoutButton("square.grid.3x2.fill",      LayoutTemplate.sixGridID,        currentTemplateID, isLeft, "6 photos")
-            layoutButton("square.grid.3x3.fill",      LayoutTemplate.nineGridID,       currentTemplateID, isLeft, "9 photos")
-        }
-        .padding(4)
-        .background(.thinMaterial, in: Capsule())
-    }
-
-    private func layoutButton(_ symbol: String, _ templateID: String,
-                              _ current: String, _ isLeft: Bool, _ help: String) -> some View {
-        Button {
-            applyTemplate(id: templateID, toLeft: isLeft)
-        } label: {
-            Image(systemName: symbol)
-                .font(.system(size: 12))
-                .frame(width: 26, height: 20)
-                .background(
-                    current == templateID ? Color.accentColor.opacity(0.25) : Color.clear,
-                    in: RoundedRectangle(cornerRadius: 4)
-                )
-        }
-        .buttonStyle(.plain)
-        .help(help)
-    }
-
-    /// Applies a layout template to one page of the current spread, preserving
-    /// existing photo assignments and crops by slot index.
-    private func applyTemplate(id: String, toLeft: Bool) {
-        guard spreadIndex < document.project.spreads.count,
-              let template = LayoutTemplate.template(for: id) else { return }
-        if toLeft {
-            let old = document.project.spreads[spreadIndex].leftPage.frames
-            document.project.spreads[spreadIndex].leftPage.templateID = id
-            document.project.spreads[spreadIndex].leftPage.frames = template.reflowedFrames(from: old)
-        } else {
-            let old = document.project.spreads[spreadIndex].rightPage.frames
-            document.project.spreads[spreadIndex].rightPage.templateID = id
-            document.project.spreads[spreadIndex].rightPage.frames = template.reflowedFrames(from: old)
-        }
+        // Layout switching now lives in the top `LayoutPickerBar`, so each column is
+        // just the page itself.
+        pageView(page: page, pageSize: pageSize, isLeft: isLeft)
     }
 
     // MARK: - Photo Drop Handling
@@ -367,11 +314,10 @@ struct SpreadCanvasView: View {
 
     /// Computes the display size of a single page given the available canvas area.
     private func computePageSize(available: CGSize) -> CGSize {
-        // Total spread width = 2 pages + 1 gutter. Reserve vertical room for the
-        // per-page layout bar (~34pt: control height + VStack spacing).
-        let layoutBarAllowance: CGFloat = 34
+        // Total spread width = 2 pages + 1 gutter. (Layout switching moved to the
+        // top LayoutPickerBar, so no per-column bar allowance is needed.)
         let usableWidth  = available.width  - canvasPadding * 2 - gutterWidth
-        let usableHeight = available.height - canvasPadding * 2 - layoutBarAllowance
+        let usableHeight = available.height - canvasPadding * 2
 
         let trimW = trimSize.width
         let trimH = trimSize.height
