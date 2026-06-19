@@ -8,10 +8,11 @@ import UniformTypeIdentifiers
 ///
 /// Uses a three-column `NavigationSplitView`:
 /// - **Sidebar**  – `PhotoTrayView`: imported assets / import button
-/// - **Content**  – `SpreadCanvasView`: the spread currently selected in the
+/// - **Content**  – `LayoutPickerBar` (count-matched layout templates for the active
+///   page) on top of `SpreadCanvasView`: the spread currently selected in the
 ///   filmstrip. Shows a "select a spread" placeholder when nothing is selected.
-/// - **Detail**   – Stacked inspector:
-///     - `TemplateInspector` (layout template picker, only when a spread is open)
+/// - **Detail**   – Settings/info inspector:
+///     - `SelectedPhotoInspector` (zoom control, only when a photo is selected)
 ///     - `BookSetupInspector` (book size / cover / paper)
 /// - **Bottom**   – `SpreadFilmstripView`: horizontal page-preview navigator with
 ///   spread add/duplicate/delete controls and the page-count badge.
@@ -19,7 +20,7 @@ import UniformTypeIdentifiers
 /// ### Selection model
 /// `selectedSpreadIndex: Int?` is owned here and threaded as a `Binding` into
 /// `SpreadFilmstripView` (click to select), `SpreadCanvasView`, and
-/// `TemplateInspector`. `selectedFrameID: UUID?` tracks which `PhotoFrame` is
+/// `LayoutPickerBar`. `selectedFrameID: UUID?` tracks which `PhotoFrame` is
 /// active for pan/zoom gestures; `selectedPageSide` tracks which page ↑/↓ targets.
 struct ProjectWindow: View {
 
@@ -142,22 +143,38 @@ struct ProjectWindow: View {
     @ViewBuilder
     private var canvasContent: some View {
         if let idx = selectedSpreadIndex, idx < spreads.count {
-            SpreadCanvasView(
-                document: $document,
-                spreadIndex: idx,
-                selectedFrameID: $selectedFrameID,
-                selectedPageSide: $selectedPageSide
-            )
-            // Keyboard layout switching: ↑/↓ swaps the active page's template
-            // (count-matched), ←/→ moves between spreads. Requires canvas focus.
-            .focusable()
-            .focused($canvasFocused)
-            .onAppear { canvasFocused = true }
-            .onChange(of: selectedSpreadIndex) { _, _ in canvasFocused = true }
-            .onKeyPress(.upArrow)    { cycleTemplate(by: -1); return .handled }
-            .onKeyPress(.downArrow)  { cycleTemplate(by:  1); return .handled }
-            .onKeyPress(.leftArrow)  { cycleSpread(by: -1);   return .handled }
-            .onKeyPress(.rightArrow) { cycleSpread(by:  1);   return .handled }
+            VStack(spacing: 0) {
+                // Layout templates live on top of the book preview.
+                LayoutPickerBar(
+                    document: $document,
+                    spreadIndex: idx,
+                    activeSide: $selectedPageSide
+                )
+
+                SpreadCanvasView(
+                    document: $document,
+                    spreadIndex: idx,
+                    selectedFrameID: $selectedFrameID,
+                    selectedPageSide: $selectedPageSide
+                )
+                // Scroll-wheel zoom for the selected photo (see ScrollZoomCatcher).
+                .background(
+                    ScrollZoomCatcher(
+                        isActive: selectedFrameID != nil,
+                        onZoom: { applyScrollZoom($0) }
+                    )
+                )
+                // Keyboard layout switching: ↑/↓ swaps the active page's template
+                // (count-matched), ←/→ moves between spreads. Requires canvas focus.
+                .focusable()
+                .focused($canvasFocused)
+                .onAppear { canvasFocused = true }
+                .onChange(of: selectedSpreadIndex) { _, _ in canvasFocused = true }
+                .onKeyPress(.upArrow)    { cycleTemplate(by: -1); return .handled }
+                .onKeyPress(.downArrow)  { cycleTemplate(by:  1); return .handled }
+                .onKeyPress(.leftArrow)  { cycleSpread(by: -1);   return .handled }
+                .onKeyPress(.rightArrow) { cycleSpread(by:  1);   return .handled }
+            }
         } else {
             VStack(spacing: 12) {
                 Spacer()
@@ -186,26 +203,21 @@ struct ProjectWindow: View {
     @ViewBuilder
     private var inspectorStack: some View {
         VStack(spacing: 0) {
-            // When a spread is open: the template gallery fills the remaining
-            // space (its grid scrolls internally) and Book Setup keeps a fixed,
-            // always-visible slice at the bottom. Using a hard `.frame(height:)`
-            // here — not `maxHeight` — is deliberate: the greedy gallery would
-            // otherwise collapse a `maxHeight` Book Setup to ~zero, which is how
-            // the book-format controls went missing while editing a spread.
-            if let idx = selectedSpreadIndex, idx < spreads.count {
-                TemplateInspector(
-                    document: $document,
-                    spreadIndex: idx,
-                    activeSide: $selectedPageSide
+            // The right panel is now settings/info only — layout templates moved to
+            // the top `LayoutPickerBar`. When a photo is selected, a Selected-Photo
+            // section (zoom) sits above Book Setup; otherwise Book Setup fills the
+            // column.
+            if let scaleBinding = selectedFrameScaleBinding {
+                SelectedPhotoInspector(
+                    scale: scaleBinding,
+                    zoomRange: SelectedPhotoInspector.defaultZoomRange,
+                    effectiveDPI: selectedFrameEffectiveDPI,
+                    onReset: resetSelectedFrameZoom
                 )
-                .frame(maxHeight: .infinity)
-
                 Divider()
-
                 BookSetupInspector(document: $document)
-                    .frame(height: 300)
+                    .frame(maxHeight: .infinity)
             } else {
-                // Nothing selected — Book Setup takes the whole inspector.
                 BookSetupInspector(document: $document)
             }
         }
@@ -240,6 +252,144 @@ struct ProjectWindow: View {
         if next != selectedSpreadIndex {
             selectedSpreadIndex = next
         }
+    }
+
+    // MARK: - Selected Photo (zoom)
+
+    /// Resolves the selected frame's location within the current spread, searching
+    /// both pages so it stays correct regardless of `selectedPageSide`.
+    private var selectedFrameLocation: (side: PageSide, index: Int)? {
+        guard let frameID = selectedFrameID,
+              let idx = selectedSpreadIndex, idx < spreads.count else { return nil }
+        let spread = document.project.spreads[idx]
+        if let i = spread.leftPage.frames.firstIndex(where: { $0.id == frameID }) {
+            return (.left, i)
+        }
+        if let i = spread.rightPage.frames.firstIndex(where: { $0.id == frameID }) {
+            return (.right, i)
+        }
+        return nil
+    }
+
+    /// A bounds-checked binding into the selected frame, or `nil` if none is selected.
+    private var selectedFrameBinding: Binding<PhotoFrame>? {
+        guard let idx = selectedSpreadIndex, idx < spreads.count,
+              let loc = selectedFrameLocation else { return nil }
+        return Binding(
+            get: {
+                guard idx < document.project.spreads.count else {
+                    return PhotoFrame.makeEmpty(slotIndex: loc.index)
+                }
+                let s = document.project.spreads[idx]
+                let frames = loc.side == .left ? s.leftPage.frames : s.rightPage.frames
+                guard loc.index < frames.count else {
+                    return PhotoFrame.makeEmpty(slotIndex: loc.index)
+                }
+                return frames[loc.index]
+            },
+            set: { newValue in
+                guard idx < document.project.spreads.count else { return }
+                switch loc.side {
+                case .left:
+                    guard loc.index < document.project.spreads[idx].leftPage.frames.count else { return }
+                    document.project.spreads[idx].leftPage.frames[loc.index] = newValue
+                case .right:
+                    guard loc.index < document.project.spreads[idx].rightPage.frames.count else { return }
+                    document.project.spreads[idx].rightPage.frames[loc.index] = newValue
+                }
+            }
+        )
+    }
+
+    /// The selected frame's source image pixel size, if it has an assigned asset.
+    private var selectedFrameImagePixelSize: CGSize? {
+        guard let frame = selectedFrameBinding?.wrappedValue,
+              let assetID = frame.assetID,
+              let asset = document.project.assets.first(where: { $0.id == assetID })
+        else { return nil }
+        return CGSize(width: CGFloat(asset.pixelWidth), height: CGFloat(asset.pixelHeight))
+    }
+
+    /// Aspect ratio (w/h) of the selected frame's slot, used to clamp zoom offsets.
+    private var selectedFrameAspect: CGFloat? {
+        guard let idx = selectedSpreadIndex, idx < spreads.count,
+              let loc = selectedFrameLocation else { return nil }
+        let page = loc.side == .left
+            ? document.project.spreads[idx].leftPage
+            : document.project.spreads[idx].rightPage
+        guard loc.index < page.frames.count,
+              let template = LayoutTemplate.template(for: page.templateID) else { return nil }
+        let slot = page.frames[loc.index].slotIndex
+        guard slot < template.frameRects.count else { return nil }
+        let r = template.frameRects[slot].cgRect
+        let trim = document.project.spec.trimSize
+        let w = r.width  * trim.width
+        let h = r.height * trim.height
+        guard w > 0, h > 0 else { return nil }
+        return CGFloat(w / h)
+    }
+
+    /// A `Binding<Double>` for the selected frame's zoom (`transform.scale`). On set
+    /// it clamps via `CanvasGeometry.clampedZoomTransform` so coverage/offset stay
+    /// valid (frame size is supplied as an aspect-only proxy, which is all the
+    /// clamp math needs).
+    private var selectedFrameScaleBinding: Binding<Double>? {
+        guard let frameBinding = selectedFrameBinding,
+              frameBinding.wrappedValue.assetID != nil else { return nil }
+        let imgSize = selectedFrameImagePixelSize ?? CGSize(width: 1, height: 1)
+        let aspect = selectedFrameAspect ?? 1
+        let frameProxy = CGSize(width: max(aspect, 0.01), height: 1)
+        return Binding(
+            get: { frameBinding.wrappedValue.transform.scale },
+            set: { newScale in
+                var t = frameBinding.wrappedValue.transform
+                t.scale = newScale
+                frameBinding.wrappedValue.transform = CanvasGeometry.clampedZoomTransform(
+                    t, imagePixelSize: imgSize, frameSize: frameProxy
+                )
+            }
+        )
+    }
+
+    /// Effective DPI of the selected photo at its current crop/zoom, for the info row.
+    private var selectedFrameEffectiveDPI: Double? {
+        guard let frame = selectedFrameBinding?.wrappedValue,
+              let imgSize = selectedFrameImagePixelSize,
+              let aspect = selectedFrameAspect,
+              let idx = selectedSpreadIndex, idx < spreads.count,
+              let loc = selectedFrameLocation else { return nil }
+        let page = loc.side == .left
+            ? document.project.spreads[idx].leftPage
+            : document.project.spreads[idx].rightPage
+        guard loc.index < page.frames.count,
+              let template = LayoutTemplate.template(for: page.templateID) else { return nil }
+        let slot = page.frames[loc.index].slotIndex
+        guard slot < template.frameRects.count else { return nil }
+        let r = template.frameRects[slot].cgRect
+        let frameWidthInches = r.width * document.project.spec.trimSize.width
+        guard frameWidthInches > 0 else { return nil }
+        let src = CanvasGeometry.sourceRect(
+            transform: frame.transform,
+            imagePixelSize: imgSize,
+            frameSize: CGSize(width: max(aspect, 0.01), height: 1)
+        )
+        guard src.width > 0 else { return nil }
+        return Double(src.width) / frameWidthInches
+    }
+
+    /// Resets the selected frame to aspect-fill (no zoom/pan).
+    private func resetSelectedFrameZoom() {
+        selectedFrameBinding?.wrappedValue.transform = .identity
+    }
+
+    /// Applies a scroll-wheel delta to the selected photo's zoom. The binding's
+    /// setter re-clamps coverage/offset; we cap the maximum here.
+    private func applyScrollZoom(_ delta: CGFloat) {
+        guard let scaleBinding = selectedFrameScaleBinding else { return }
+        let range = SelectedPhotoInspector.defaultZoomRange
+        let factor = 1.0 + Double(delta) * 0.01
+        let proposed = scaleBinding.wrappedValue * factor
+        scaleBinding.wrappedValue = min(max(proposed, range.lowerBound), range.upperBound)
     }
 
     // MARK: - Export Pipeline
