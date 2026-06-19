@@ -217,6 +217,35 @@ final class ExportPreflightTests: XCTestCase {
         XCTAssertEqual(dpi!, 300.0, accuracy: 0.01)
     }
 
+    func testEffectiveDPIDropsWhenZoomedIn() {
+        // A 2400×3000 image exactly fills an 8×10 frame at aspect-fill → 300 DPI.
+        let asset = Asset(
+            id: UUID(),
+            originalFileName: "img.jpg",
+            relativePath: "img.jpg",
+            thumbnailRelativePath: "img_thumb.jpg",
+            pixelWidth: 2400,
+            pixelHeight: 3000
+        )
+
+        // At identity (no zoom) the effective DPI matches placedDPI (≈300).
+        var frame = PhotoFrame(slotIndex: 0, assetID: asset.id)
+        let baseDPI = ExportPreflight.effectiveDPI(
+            frame: frame, asset: asset, frameWidthInches: 8.0, frameHeightInches: 10.0
+        )
+        XCTAssertNotNil(baseDPI)
+        XCTAssertEqual(baseDPI!, 300.0, accuracy: 1.0)
+
+        // Zooming in 2× uses half the pixels per inch → ~150 DPI (now below 300).
+        frame.transform = PhotoTransform(scale: 2.0, offsetX: 0, offsetY: 0)
+        let zoomedDPI = ExportPreflight.effectiveDPI(
+            frame: frame, asset: asset, frameWidthInches: 8.0, frameHeightInches: 10.0
+        )
+        XCTAssertNotNil(zoomedDPI)
+        XCTAssertEqual(zoomedDPI!, 150.0, accuracy: 1.0)
+        XCTAssertLessThan(zoomedDPI!, 300.0)
+    }
+
     // MARK: - 3. Safe-margin preflight
 
     func testTextOutsideSafeMargin_producesWarning() {
