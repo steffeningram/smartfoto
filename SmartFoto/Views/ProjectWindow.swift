@@ -186,22 +186,28 @@ struct ProjectWindow: View {
     @ViewBuilder
     private var inspectorStack: some View {
         VStack(spacing: 0) {
-            // Template picker — shown only when a spread is open. Takes the
-            // available vertical space; its grid scrolls internally.
+            // When a spread is open: the template gallery fills the remaining
+            // space (its grid scrolls internally) and Book Setup keeps a fixed,
+            // always-visible slice at the bottom. Using a hard `.frame(height:)`
+            // here — not `maxHeight` — is deliberate: the greedy gallery would
+            // otherwise collapse a `maxHeight` Book Setup to ~zero, which is how
+            // the book-format controls went missing while editing a spread.
             if let idx = selectedSpreadIndex, idx < spreads.count {
                 TemplateInspector(
                     document: $document,
                     spreadIndex: idx,
                     activeSide: $selectedPageSide
                 )
-                .layoutPriority(1)
+                .frame(maxHeight: .infinity)
 
                 Divider()
-            }
 
-            // Book-level settings (a Form, scrolls within its own bounded height).
-            BookSetupInspector(document: $document)
-                .frame(maxHeight: 340)
+                BookSetupInspector(document: $document)
+                    .frame(height: 300)
+            } else {
+                // Nothing selected — Book Setup takes the whole inspector.
+                BookSetupInspector(document: $document)
+            }
         }
         .navigationTitle("Inspector")
     }
