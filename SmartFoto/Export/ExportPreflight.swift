@@ -21,14 +21,35 @@ struct PreflightIssue: Identifiable, Equatable {
         }
     }
 
+    /// What the issue is about — drives grouping/icons in the soft-proof review.
+    enum Kind: String, Equatable {
+        case pageCount
+        case dpi
+        case safeMargin
+        case cover
+        case info
+    }
+
     let id: UUID
     let severity: Severity
     let message: String
+    /// Human-facing page number (1-based interior page), if the issue is tied to a page.
+    let pageIndex: Int?
+    /// The offending asset, if any — lets the review show a thumbnail.
+    let assetID: UUID?
+    let kind: Kind
 
-    init(severity: Severity, message: String) {
+    init(severity: Severity,
+         message: String,
+         kind: Kind = .info,
+         pageIndex: Int? = nil,
+         assetID: UUID? = nil) {
         self.id = UUID()
         self.severity = severity
         self.message = message
+        self.kind = kind
+        self.pageIndex = pageIndex
+        self.assetID = assetID
     }
 }
 
@@ -86,13 +107,17 @@ enum ExportPreflight {
         let trimH = project.spec.trimSize.height
         let safeMargin = project.spec.safeMargin
 
-        for spread in interiorSpreads {
-            for page in [spread.leftPage, spread.rightPage] {
+        for (spreadIdx, spread) in interiorSpreads.enumerated() {
+            // 1-based interior page numbers: spread 0 → pages 1 & 2, etc.
+            let pages = [(spread.leftPage, spreadIdx * 2 + 1),
+                         (spread.rightPage, spreadIdx * 2 + 2)]
+            for (page, pageNumber) in pages {
                 issues += checkImageDPI(
                     page: page,
                     assetMap: assetMap,
                     trimWidthInches: trimW,
-                    trimHeightInches: trimH
+                    trimHeightInches: trimH,
+                    pageIndex: pageNumber
                 )
                 issues += checkSafeMarginViolations(
                     page: page,
@@ -100,7 +125,8 @@ enum ExportPreflight {
                         safeMarginInches: safeMargin,
                         trimWidthInches: trimW,
                         trimHeightInches: trimH
-                    )
+                    ),
+                    pageIndex: pageNumber
                 )
             }
         }
@@ -133,7 +159,8 @@ enum ExportPreflight {
         page: Page,
         assetMap: [UUID: Asset],
         trimWidthInches: Double,
-        trimHeightInches: Double
+        trimHeightInches: Double,
+        pageIndex: Int? = nil
     ) -> [PreflightIssue] {
         guard let template = LayoutTemplate.template(for: page.templateID) else { return [] }
         var issues: [PreflightIssue] = []
@@ -150,7 +177,9 @@ enum ExportPreflight {
             let frameWidthInches  = normRect.width  * trimWidthInches
             let frameHeightInches = normRect.height * trimHeightInches
 
-            guard let dpi = asset.placedDPI(
+            guard let dpi = effectiveDPI(
+                frame: frame,
+                asset: asset,
                 frameWidthInches: frameWidthInches,
                 frameHeightInches: frameHeightInches
             ) else { continue }
@@ -160,12 +189,41 @@ enum ExportPreflight {
                 issues.append(PreflightIssue(
                     severity: .warning,
                     message: "Image \"\(asset.originalFileName)\" placed at \(dpiString) DPI " +
-                             "(below recommended 300 DPI)"
+                             "(below recommended 300 DPI)",
+                    kind: .dpi,
+                    pageIndex: pageIndex,
+                    assetID: assetID
                 ))
             }
         }
 
         return issues
+    }
+
+    /// Effective print DPI of a placed photo **accounting for its crop/zoom**: only
+    /// the pixels actually visible through the frame count, so zooming in (a tighter
+    /// crop) correctly lowers the DPI. Returns the more conservative of the two axes.
+    static func effectiveDPI(
+        frame: PhotoFrame,
+        asset: Asset,
+        frameWidthInches: Double,
+        frameHeightInches: Double
+    ) -> Double? {
+        guard frameWidthInches > 0, frameHeightInches > 0,
+              asset.pixelWidth > 0, asset.pixelHeight > 0 else { return nil }
+
+        let imagePixelSize = CGSize(width: CGFloat(asset.pixelWidth),
+                                    height: CGFloat(asset.pixelHeight))
+        let src = CanvasGeometry.sourceRect(
+            transform: frame.transform,
+            imagePixelSize: imagePixelSize,
+            frameSize: CGSize(width: frameWidthInches, height: frameHeightInches)
+        )
+        guard src.width > 0, src.height > 0 else { return nil }
+
+        let dpiX = Double(src.width)  / frameWidthInches
+        let dpiY = Double(src.height) / frameHeightInches
+        return min(dpiX, dpiY)
     }
 
     // MARK: - Safe-Margin Violations
@@ -182,7 +240,8 @@ enum ExportPreflight {
     /// carries both axes.
     static func checkSafeMarginViolations(
         page: Page,
-        safeMarginNormalized: SafeMarginNormalized
+        safeMarginNormalized: SafeMarginNormalized,
+        pageIndex: Int? = nil
     ) -> [PreflightIssue] {
         var issues: [PreflightIssue] = []
         let safeRect = safeMarginNormalized.safeRect
@@ -193,7 +252,9 @@ enum ExportPreflight {
             if !safeRect.contains(r) {
                 issues.append(PreflightIssue(
                     severity: .warning,
-                    message: "Text \"\(text.string.prefix(20))\" is outside the safe-margin area"
+                    message: "Text \"\(text.string.prefix(20))\" is outside the safe-margin area",
+                    kind: .safeMargin,
+                    pageIndex: pageIndex
                 ))
             }
         }

@@ -105,6 +105,14 @@ struct ProjectWindow: View {
         .toolbar {
             ToolbarItem(placement: .primaryAction) {
                 Button {
+                    showSoftProof()
+                } label: {
+                    Label("Soft Proof", systemImage: "doc.text.magnifyingglass")
+                }
+                .help("Review print-quality issues (resolution, safe margins)")
+            }
+            ToolbarItem(placement: .primaryAction) {
+                Button {
                     beginExport()
                 } label: {
                     Label("Export PDF", systemImage: "arrow.up.doc.fill")
@@ -116,8 +124,8 @@ struct ProjectWindow: View {
             NewBookSheet(document: $document, isPresented: $showNewBookSheet)
         }
         .sheet(isPresented: $showPreflightSheet) {
-            PreflightSheetView(issues: preflightIssues) {
-                // "Export Anyway" — proceed despite issues.
+            SoftProofView(issues: preflightIssues, document: document) {
+                // "Export" / "Export Anyway" — proceed to the save panel.
                 presentSavePanel()
             }
         }
@@ -365,8 +373,8 @@ struct ProjectWindow: View {
     /// Effective DPI of the selected photo at its current crop/zoom, for the info row.
     private var selectedFrameEffectiveDPI: Double? {
         guard let frame = selectedFrameBinding?.wrappedValue,
-              let imgSize = selectedFrameImagePixelSize,
-              let aspect = selectedFrameAspect,
+              let assetID = frame.assetID,
+              let asset = document.project.assets.first(where: { $0.id == assetID }),
               let idx = selectedSpreadIndex, idx < spreads.count,
               let loc = selectedFrameLocation else { return nil }
         let page = loc.side == .left
@@ -377,15 +385,13 @@ struct ProjectWindow: View {
         let slot = page.frames[loc.index].slotIndex
         guard slot < template.frameRects.count else { return nil }
         let r = template.frameRects[slot].cgRect
-        let frameWidthInches = r.width * document.project.spec.trimSize.width
-        guard frameWidthInches > 0 else { return nil }
-        let src = CanvasGeometry.sourceRect(
-            transform: frame.transform,
-            imagePixelSize: imgSize,
-            frameSize: CGSize(width: max(aspect, 0.01), height: 1)
+        let trim = document.project.spec.trimSize
+        return ExportPreflight.effectiveDPI(
+            frame: frame,
+            asset: asset,
+            frameWidthInches: r.width * trim.width,
+            frameHeightInches: r.height * trim.height
         )
-        guard src.width > 0 else { return nil }
-        return Double(src.width) / frameWidthInches
     }
 
     /// Resets the selected frame to aspect-fill (no zoom/pan).
@@ -405,21 +411,25 @@ struct ProjectWindow: View {
 
     // MARK: - Export Pipeline
 
-    /// Step 1: Run preflight. If issues exist, show the sheet; otherwise go to save panel.
-    private func beginExport() {
+    /// Runs preflight against the current document.
+    private func currentPreflightIssues() -> [PreflightIssue] {
         let project = document.project
         let interiorSpreads = project.spreads.filter { !$0.isCover }
         let assetMap: [UUID: Asset] = Dictionary(
             uniqueKeysWithValues: project.assets.map { ($0.id, $0) }
         )
-
-        let issues = ExportPreflight.run(
+        return ExportPreflight.run(
             project: project,
             interiorSpreads: interiorSpreads,
             assetMap: assetMap
         )
+    }
 
-        // Only interrupt with the sheet for actionable issues (warnings/errors).
+    /// Step 1: Run preflight. If issues exist, show the soft-proof review; otherwise
+    /// go straight to the save panel.
+    private func beginExport() {
+        let issues = currentPreflightIssues()
+        // Only interrupt with the review for actionable issues (warnings/errors).
         // Info-only findings (e.g. the computed spine width) don't block export.
         let needsConfirmation = issues.contains { $0.severity == .warning || $0.severity == .error }
         if needsConfirmation {
@@ -428,6 +438,13 @@ struct ProjectWindow: View {
         } else {
             presentSavePanel()
         }
+    }
+
+    /// On-demand soft proof from the toolbar: always shows the review, even when
+    /// there are no issues (so the user can confirm everything is print-ready).
+    private func showSoftProof() {
+        preflightIssues = currentPreflightIssues()
+        showPreflightSheet = true
     }
 
     /// Step 2: Present NSSavePanel so the user picks a destination URL.
