@@ -27,6 +27,10 @@ struct FrameView: View {
 
     /// The index of this frame within the page's `frames` array (not `slotIndex`).
     let frameIndex: Int
+    /// The spread this frame belongs to (used to tag drags for move/swap).
+    let spreadIndex: Int
+    /// Which page of the spread this frame is on (used to tag drags for move/swap).
+    let pageSide: PageSide
     /// Binding to the frame model on the page (within the document).
     @Binding var frame: PhotoFrame
     /// All assets in the project, needed to look up the asset by ID.
@@ -37,9 +41,9 @@ struct FrameView: View {
     let isSelected: Bool
     /// Called when the user taps the frame to select it.
     let onSelect: () -> Void
-    /// Called when one or more photos are dropped on this frame. The parent
-    /// decides whether to fill just this cell or auto-arrange the page.
-    let onDropPhotos: (_ frameIndex: Int, _ assetIDs: [UUID]) -> Void
+    /// Called when a photo drag is dropped on this frame. The parent fills/arranges
+    /// (tray source) or moves/swaps (frame source) based on `item.source`.
+    let onDropItem: (_ frameIndex: Int, _ item: PhotoDragItem) -> Void
 
     // MARK: - Gesture state
 
@@ -66,7 +70,7 @@ struct FrameView: View {
     var body: some View {
         GeometryReader { geo in
             let frameSize = geo.size
-            ZStack {
+            let base = ZStack {
                 // Background / placeholder
                 if frame.assetID == nil {
                     emptyPlaceholder(isDragOver: isDragOver)
@@ -95,12 +99,48 @@ struct FrameView: View {
             .gesture(panGesture(frameSize: frameSize))
             // Zoom gesture (only active on selected, assigned frames)
             .gesture(zoomGesture(frameSize: frameSize))
-            // Drop target: accepts String (one or more comma-separated UUIDs)
+            // Drop target: a PhotoDragItem (tray fill/arrange, or frame move/swap).
             .dropDestination(for: String.self) { items, _ in
                 handleDrop(items: items)
             } isTargeted: { targeted in
                 isDragOver = targeted
             }
+
+            // An occupied, *unselected* frame is draggable so it can be moved or
+            // swapped onto another cell. We gate on `!isSelected` so a selected
+            // frame's drag pans the crop instead (the pan gesture above).
+            if frame.assetID != nil && !isSelected {
+                base.draggable(dragItem.encoded) { dragPreview }
+            } else {
+                base
+            }
+        }
+    }
+
+    // MARK: - Drag payload / preview
+
+    /// The drag payload tagging this placed photo's location for move/swap.
+    private var dragItem: PhotoDragItem {
+        PhotoDragItem.frame(
+            assetID: frame.assetID ?? UUID(),
+            spreadIndex: spreadIndex,
+            side: pageSide,
+            frameIndex: frameIndex
+        )
+    }
+
+    /// Thumbnail shown under the cursor while dragging a placed photo.
+    @ViewBuilder
+    private var dragPreview: some View {
+        if let nsImage = image {
+            Image(nsImage: nsImage)
+                .resizable()
+                .scaledToFill()
+                .frame(width: 80, height: 80)
+                .clipShape(RoundedRectangle(cornerRadius: 6))
+        } else {
+            RoundedRectangle(cornerRadius: 6).fill(Color.secondary.opacity(0.3))
+                .frame(width: 80, height: 80)
         }
     }
 
@@ -233,17 +273,11 @@ struct FrameView: View {
 
     // MARK: - Drop Handling
 
-    /// Parses the drop payload (one item per dragged thumbnail; each item may be a
-    /// comma-separated list of UUIDs when a multi-selection is dragged), filters to
-    /// known assets, and hands the ordered list to the parent. The parent decides
-    /// whether to fill just this cell (one photo) or auto-arrange the page (several).
+    /// Decodes the dropped payload into a `PhotoDragItem` and hands it to the parent,
+    /// which fills/arranges (tray source) or moves/swaps (frame source).
     private func handleDrop(items: [String]) -> Bool {
-        let ids = items
-            .flatMap { $0.split(separator: ",") }
-            .compactMap { UUID(uuidString: String($0).trimmingCharacters(in: .whitespaces)) }
-            .filter { id in assets.contains { $0.id == id } }
-        guard !ids.isEmpty else { return false }
-        onDropPhotos(frameIndex, ids)
+        guard let item = PhotoDragItem.decode(items) else { return false }
+        onDropItem(frameIndex, item)
         return true
     }
 

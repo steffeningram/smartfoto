@@ -168,6 +168,80 @@ struct SpreadCanvasView: View {
         else      { document.project.spreads[spreadIndex].rightPage = page }
     }
 
+    // MARK: - Unified Drop Routing (tray fill/arrange · frame move/swap)
+
+    /// Routes a dropped `PhotoDragItem` onto a specific cell. Tray drags fill or
+    /// auto-arrange; a drag from another placed photo moves or swaps.
+    private func handleDrop(_ item: PhotoDragItem, intoFrameIndex frameIndex: Int, isLeft: Bool) {
+        switch item.source {
+        case .tray:
+            handlePhotoDrop(item.assetIDs, intoFrameIndex: frameIndex, isLeft: isLeft)
+        case let .frame(srcSpread, srcSide, srcIndex):
+            moveOrSwap(fromSpread: srcSpread, fromSide: srcSide, fromIndex: srcIndex,
+                       toSide: isLeft ? .left : .right, toIndex: frameIndex)
+        }
+    }
+
+    /// Routes a drop that landed on the page background (between cells). Hit-tests
+    /// the drop location against the cell rects; on a hit it behaves like a cell
+    /// drop, otherwise a tray drag adds to the page (a frame drag on empty space is
+    /// ignored).
+    private func handlePageDrop(_ item: PhotoDragItem, at location: CGPoint,
+                                pageSize: CGSize, isLeft: Bool) -> Bool {
+        let page = isLeft ? spread.leftPage : spread.rightPage
+        let template = LayoutTemplate.template(for: page.templateID)
+        let bounds = CGRect(origin: .zero, size: pageSize)
+
+        var hitIndex: Int?
+        for (i, f) in page.frames.enumerated() {
+            let normRect = template?.frameRects[safe: f.slotIndex]?.cgRect
+                ?? CGRect(x: 0, y: 0, width: 1, height: 1)
+            if CanvasGeometry.frame(for: normRect, in: bounds).contains(location) {
+                hitIndex = i
+                break
+            }
+        }
+
+        if let idx = hitIndex {
+            handleDrop(item, intoFrameIndex: idx, isLeft: isLeft)
+        } else {
+            switch item.source {
+            case .tray:  autoArrange(adding: item.assetIDs, isLeft: isLeft)
+            case .frame: return false   // dropping a placed photo on empty space: no-op
+            }
+        }
+        return true
+    }
+
+    /// Moves or swaps a placed photo (asset + crop transform) between two cells of
+    /// the current spread. Cross-spread drags are ignored (drags stay within a
+    /// spread). Swapping when the destination is occupied keeps both photos.
+    private func moveOrSwap(fromSpread: Int, fromSide: PageSide, fromIndex: Int,
+                            toSide: PageSide, toIndex: Int) {
+        guard fromSpread == spreadIndex,
+              spreadIndex < document.project.spreads.count else { return }
+        if fromSide == toSide && fromIndex == toIndex { return }
+
+        let srcBinding = frameBinding(spreadSide: spreadSide(fromSide), frameIndex: fromIndex)
+        let dstBinding = frameBinding(spreadSide: spreadSide(toSide),  frameIndex: toIndex)
+        var src = srcBinding.wrappedValue
+        var dst = dstBinding.wrappedValue
+
+        let movedAsset = src.assetID
+        let movedTransform = src.transform
+        src.assetID = dst.assetID
+        src.transform = dst.assetID == nil ? .identity : dst.transform
+        dst.assetID = movedAsset
+        dst.transform = movedTransform
+
+        srcBinding.wrappedValue = src
+        dstBinding.wrappedValue = dst
+    }
+
+    private func spreadSide(_ side: PageSide) -> SpreadSide {
+        side == .left ? .left : .right
+    }
+
     // MARK: - Page View
 
     @ViewBuilder
@@ -189,6 +263,8 @@ struct SpreadCanvasView: View {
 
                 FrameView(
                     frameIndex: fi,
+                    spreadIndex: spreadIndex,
+                    pageSide: isLeft ? .left : .right,
                     frame: frameBinding(spreadSide: isLeft ? .left : .right, frameIndex: fi),
                     assets: document.project.assets,
                     document: document,
@@ -197,8 +273,8 @@ struct SpreadCanvasView: View {
                         selectedFrameID = frame.id
                         selectedPageSide = isLeft ? .left : .right
                     },
-                    onDropPhotos: { idx, ids in
-                        handlePhotoDrop(ids, intoFrameIndex: idx, isLeft: isLeft)
+                    onDropItem: { idx, item in
+                        handleDrop(item, intoFrameIndex: idx, isLeft: isLeft)
                     }
                 )
                 .frame(width: frameRect.width, height: frameRect.height)
@@ -227,6 +303,14 @@ struct SpreadCanvasView: View {
         .onTapGesture {
             selectedFrameID = nil
             selectedPageSide = isLeft ? .left : .right
+        }
+        // Page-level drop: catches drops in the gaps between cells (and anywhere
+        // the per-frame target is missed) and routes them to the cell under the
+        // cursor — or, on empty space, adds to the page. Fixes "only exact-cell
+        // drops work".
+        .dropDestination(for: String.self) { items, location in
+            guard let item = PhotoDragItem.decode(items) else { return false }
+            return handlePageDrop(item, at: location, pageSize: pageSize, isLeft: isLeft)
         }
     }
 

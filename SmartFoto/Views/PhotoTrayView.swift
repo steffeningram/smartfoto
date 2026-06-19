@@ -107,12 +107,12 @@ struct PhotoTrayView: View {
     }
 
     /// The drag payload for an asset: if it's part of a multi-selection, carry the
-    /// whole selection (comma-separated ids) so dropping places them all at once.
+    /// whole selection so dropping places them all at once.
     private func dragPayload(for asset: Asset) -> String {
         if selection.contains(asset.id) && selection.count > 1 {
-            return selection.map(\.uuidString).joined(separator: ",")
+            return PhotoDragItem.tray(Array(selection)).encoded
         }
-        return asset.id.uuidString
+        return PhotoDragItem.tray([asset.id]).encoded
     }
 
     private func toggleSelection(_ id: UUID) {
@@ -166,9 +166,19 @@ struct AssetThumbnailView: View {
                 RoundedRectangle(cornerRadius: 4)
                     .stroke(Color.accentColor, lineWidth: isSelected ? 3 : 0)
             )
-            // Dragging carries either this photo or, if it's part of a
-            // multi-selection, the whole selection (comma-separated ids).
-            .draggable(dragPayload.isEmpty ? asset.id.uuidString : dragPayload)
+            // Dragging carries this photo (or, if it's part of a multi-selection,
+            // the whole selection) and shows the thumbnail under the cursor.
+            .draggable(dragPayload.isEmpty ? PhotoDragItem.tray([asset.id]).encoded : dragPayload) {
+                Group {
+                    if let img = thumbnail {
+                        Image(nsImage: img).resizable().scaledToFill()
+                    } else {
+                        RoundedRectangle(cornerRadius: 6).fill(Color.secondary.opacity(0.3))
+                    }
+                }
+                .frame(width: 80, height: 80)
+                .clipShape(RoundedRectangle(cornerRadius: 6))
+            }
 
             Text(asset.originalFileName)
                 .font(.caption2)
