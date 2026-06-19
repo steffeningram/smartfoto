@@ -17,6 +17,22 @@ struct PhotoTrayView: View {
     /// drags the whole selection, so several can be dropped onto a page at once.
     @State private var selection: Set<UUID> = []
 
+    /// True while a placed photo is dragged over the tray (removal target).
+    @State private var isRemoveTargeted = false
+
+    /// Asset IDs currently placed on any page — used to badge "in use" thumbnails.
+    private var usedAssetIDs: Set<UUID> {
+        var ids = Set<UUID>()
+        for spread in document.project.spreads {
+            for page in [spread.leftPage, spread.rightPage] {
+                for frame in page.frames {
+                    if let id = frame.assetID { ids.insert(id) }
+                }
+            }
+        }
+        return ids
+    }
+
     private let columns = [
         GridItem(.adaptive(minimum: 72, maximum: 120), spacing: 8)
     ]
@@ -81,7 +97,14 @@ struct PhotoTrayView: View {
 
     private var assetGrid: some View {
         VStack(spacing: 0) {
-            if selection.count > 1 {
+            if isRemoveTargeted {
+                Text("Drop here to remove from the book")
+                    .font(.caption2)
+                    .foregroundStyle(.red)
+                    .frame(maxWidth: .infinity)
+                    .padding(.vertical, 4)
+                    .background(Color.red.opacity(0.12))
+            } else if selection.count > 1 {
                 Text("\(selection.count) selected — drag onto a page")
                     .font(.caption2)
                     .foregroundStyle(.secondary)
@@ -96,6 +119,7 @@ struct PhotoTrayView: View {
                             asset: asset,
                             document: $document,
                             isSelected: selection.contains(asset.id),
+                            isUsed: usedAssetIDs.contains(asset.id),
                             dragPayload: dragPayload(for: asset)
                         )
                         .onTapGesture { toggleSelection(asset.id) }
@@ -104,6 +128,18 @@ struct PhotoTrayView: View {
                 .padding(8)
             }
         }
+        // Dropping a *placed* photo back onto the tray removes it from its page.
+        .dropDestination(for: String.self) { items, _ in
+            handleRemoveDrop(items)
+        } isTargeted: { targeted in
+            isRemoveTargeted = targeted
+        }
+        .overlay(
+            RoundedRectangle(cornerRadius: 6)
+                .stroke(Color.red, lineWidth: isRemoveTargeted ? 2 : 0)
+                .padding(2)
+                .allowsHitTesting(false)
+        )
     }
 
     /// The drag payload for an asset: if it's part of a multi-selection, carry the
@@ -113,6 +149,26 @@ struct PhotoTrayView: View {
             return PhotoDragItem.tray(Array(selection)).encoded
         }
         return PhotoDragItem.tray([asset.id]).encoded
+    }
+
+    /// Removes a placed photo from its page when it's dragged back onto the tray.
+    /// Only acts on `.frame` payloads (a tray→tray drag is ignored).
+    private func handleRemoveDrop(_ items: [String]) -> Bool {
+        guard let item = PhotoDragItem.decode(items),
+              case let .frame(spreadIndex, side, frameIndex) = item.source,
+              spreadIndex < document.project.spreads.count else { return false }
+
+        switch side {
+        case .left:
+            guard frameIndex < document.project.spreads[spreadIndex].leftPage.frames.count else { return false }
+            document.project.spreads[spreadIndex].leftPage.frames[frameIndex].assetID = nil
+            document.project.spreads[spreadIndex].leftPage.frames[frameIndex].transform = .identity
+        case .right:
+            guard frameIndex < document.project.spreads[spreadIndex].rightPage.frames.count else { return false }
+            document.project.spreads[spreadIndex].rightPage.frames[frameIndex].assetID = nil
+            document.project.spreads[spreadIndex].rightPage.frames[frameIndex].transform = .identity
+        }
+        return true
     }
 
     private func toggleSelection(_ id: UUID) {
@@ -136,6 +192,8 @@ struct AssetThumbnailView: View {
     let asset: Asset
     @Binding var document: SmartFotoDocument
     var isSelected: Bool = false
+    /// Whether this photo is placed somewhere in the book (shows an "in use" badge).
+    var isUsed: Bool = false
     var dragPayload: String = ""
 
     var thumbnail: NSImage? {
@@ -166,6 +224,17 @@ struct AssetThumbnailView: View {
                 RoundedRectangle(cornerRadius: 4)
                     .stroke(Color.accentColor, lineWidth: isSelected ? 3 : 0)
             )
+            // Dim photos already placed in the book…
+            .opacity(isUsed ? 0.55 : 1.0)
+            // …and badge them with a check so "used" reads at a glance.
+            .overlay(alignment: .topTrailing) {
+                if isUsed {
+                    Image(systemName: "checkmark.circle.fill")
+                        .font(.system(size: 16))
+                        .foregroundStyle(.white, Color.accentColor)
+                        .padding(3)
+                }
+            }
             // Dragging carries this photo (or, if it's part of a multi-selection,
             // the whole selection) and shows the thumbnail under the cursor.
             .draggable(dragPayload.isEmpty ? PhotoDragItem.tray([asset.id]).encoded : dragPayload) {

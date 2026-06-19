@@ -95,10 +95,6 @@ struct FrameView: View {
             .clipped()
             .contentShape(Rectangle())
             .onTapGesture { onSelect() }
-            // Pan gesture (only active on selected, assigned frames)
-            .gesture(panGesture(frameSize: frameSize))
-            // Zoom gesture (only active on selected, assigned frames)
-            .gesture(zoomGesture(frameSize: frameSize))
             // Drop target: a PhotoDragItem (tray fill/arrange, or frame move/swap).
             .dropDestination(for: String.self) { items, _ in
                 handleDrop(items: items)
@@ -106,10 +102,17 @@ struct FrameView: View {
                 isDragOver = targeted
             }
 
-            // An occupied, *unselected* frame is draggable so it can be moved or
-            // swapped onto another cell. We gate on `!isSelected` so a selected
-            // frame's drag pans the crop instead (the pan gesture above).
-            if frame.assetID != nil && !isSelected {
+            // Gestures and dragging are mutually exclusive, and must be attached
+            // conditionally: an always-present pan `DragGesture` would swallow the
+            // drag and stop `.draggable` from ever starting.
+            if isSelected {
+                // Selected: drag pans the crop, magnify zooms.
+                base
+                    .gesture(panGesture(frameSize: frameSize))
+                    .gesture(zoomGesture(frameSize: frameSize))
+            } else if frame.assetID != nil {
+                // Unselected + occupied: drag the photo to move/swap onto another
+                // cell (or back to the tray to remove it).
                 base.draggable(dragItem.encoded) { dragPreview }
             } else {
                 base
