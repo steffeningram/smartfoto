@@ -62,6 +62,13 @@ struct ProjectWindow: View {
     /// One-line status message shown below the toolbar (cleared after 4 s).
     @State private var exportStatusMessage: String? = nil
 
+    /// True while an export runs on a background thread (drives the progress sheet).
+    @State private var isExporting: Bool = false
+
+    /// Per-page export progress: pages rendered so far and the total.
+    @State private var exportCompleted: Int = 0
+    @State private var exportTotal: Int = 0
+
     // MARK: - Init
 
     init(document: Binding<SmartFotoDocument>) {
@@ -118,6 +125,10 @@ struct ProjectWindow: View {
             if let url = exportedPDFURL {
                 ExportPreviewView(pdfURL: url)
             }
+        }
+        .sheet(isPresented: $isExporting) {
+            ExportProgressView(completed: exportCompleted, total: exportTotal)
+                .interactiveDismissDisabled(true)
         }
         .safeAreaInset(edge: .bottom, spacing: 0) {
             VStack(spacing: 0) {
@@ -449,48 +460,67 @@ struct ProjectWindow: View {
     /// Both files land in the same directory as the chosen URL, following Blurb's
     /// two-file upload workflow.
     ///
-    /// Runs synchronously on the main thread; for large books this may block the UI
-    /// briefly. TODO: move to async Task with progress reporting.
+    /// Runs the (CPU-heavy) PDF rendering on a background queue and shows a
+    /// per-page progress sheet so the window never appears frozen. The document is
+    /// a value type, so the background closure works on an isolated snapshot copy;
+    /// all UI state is updated back on the main queue.
     private func performExport(to url: URL) {
-        // Derive sibling URLs with -pages / -cover suffixes.
         let dir          = url.deletingLastPathComponent()
         let baseName     = url.deletingPathExtension().lastPathComponent
         let pagesURL     = dir.appendingPathComponent("\(baseName)-pages.pdf")
         let coverURL     = dir.appendingPathComponent("\(baseName)-cover.pdf")
 
-        // --- Export interior pages ---
-        do {
-            try PDFExporter.export(document: document, to: pagesURL)
-        } catch {
-            setStatus("Interior export failed: \(error.localizedDescription)")
-            let alert = NSAlert()
-            alert.messageText     = "Interior Export Failed"
-            alert.informativeText = error.localizedDescription
-            alert.alertStyle      = .critical
-            alert.runModal()
-            return
-        }
+        let snapshot     = document   // value-type copy, safe to use off-main
+        let totalPages   = snapshot.project.spreads.filter { !$0.isCover }.count * 2
 
-        // --- Export cover ---
-        var coverExportNote = ""
-        do {
-            try PDFExporter.exportCover(document: document, to: coverURL)
-            exportedCoverURL = coverURL
-            coverExportNote = " Cover: \(coverURL.lastPathComponent)"
-        } catch PDFExportError.noCoverSpread {
-            // No cover spread is a non-fatal condition: report it in the status bar
-            // but still show the interior PDF preview.
-            coverExportNote = " (no cover spread — cover PDF skipped)"
-        } catch {
-            // Cover export failed for an unexpected reason — warn but don't block
-            // the user from seeing the interior PDF.
-            coverExportNote = " Cover export failed: \(error.localizedDescription)"
-        }
+        exportCompleted = 0
+        exportTotal     = max(totalPages, 1)
+        isExporting     = true
 
-        // Show the interior PDF in the preview sheet.
-        exportedPDFURL = pagesURL
-        showExportPreview = true
-        setStatus("Exported \(pagesURL.lastPathComponent).\(coverExportNote)")
+        DispatchQueue.global(qos: .userInitiated).async {
+            var failure: String?
+            do {
+                try PDFExporter.export(document: snapshot, to: pagesURL) { completed, total in
+                    DispatchQueue.main.async {
+                        exportCompleted = completed
+                        exportTotal     = max(total, 1)
+                    }
+                }
+            } catch {
+                failure = error.localizedDescription
+            }
+
+            var coverNote = ""
+            var producedCoverURL: URL?
+            if failure == nil {
+                do {
+                    try PDFExporter.exportCover(document: snapshot, to: coverURL)
+                    producedCoverURL = coverURL
+                    coverNote = " Cover: \(coverURL.lastPathComponent)"
+                } catch PDFExportError.noCoverSpread {
+                    coverNote = " (no cover spread — cover PDF skipped)"
+                } catch {
+                    coverNote = " Cover export failed: \(error.localizedDescription)"
+                }
+            }
+
+            DispatchQueue.main.async {
+                isExporting = false
+                if let failure {
+                    setStatus("Interior export failed: \(failure)")
+                    let alert = NSAlert()
+                    alert.messageText     = "Interior Export Failed"
+                    alert.informativeText = failure
+                    alert.alertStyle      = .critical
+                    alert.runModal()
+                    return
+                }
+                exportedCoverURL  = producedCoverURL
+                exportedPDFURL    = pagesURL
+                showExportPreview = true
+                setStatus("Exported \(pagesURL.lastPathComponent).\(coverNote)")
+            }
+        }
     }
 
     /// Shows a transient status message that disappears after 4 seconds.

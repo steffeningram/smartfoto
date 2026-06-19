@@ -78,7 +78,14 @@ enum PDFExporter {
     ///   - document: The source document (provides project model + full-res image data).
     ///   - url:      Destination file URL. The file is overwritten if it exists.
     /// - Throws: `PDFExportError` or any error from the underlying Core Graphics APIs.
-    static func export(document: SmartFotoDocument, to url: URL) throws {
+    /// - Parameter progress: optional callback invoked after each page is rendered
+    ///   with `(completedPages, totalPages)`. Called on the calling thread (run the
+    ///   export off the main thread and marshal UI updates back yourself).
+    static func export(
+        document: SmartFotoDocument,
+        to url: URL,
+        progress: ((_ completed: Int, _ total: Int) -> Void)? = nil
+    ) throws {
         let project = document.project
         let spec    = project.spec
 
@@ -124,7 +131,7 @@ enum PDFExporter {
         let cache = ImageCache()
 
         // Render each page.
-        for page in pages {
+        for (i, page) in pages.enumerated() {
             try drawPage(
                 page,
                 context: ctx,
@@ -138,6 +145,7 @@ enum PDFExporter {
                 pageH: pageH,
                 colorSpace: srgb
             )
+            progress?(i + 1, pages.count)
         }
 
         ctx.closePDF()
