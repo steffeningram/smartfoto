@@ -69,6 +69,14 @@ struct ProjectWindow: View {
     @State private var exportCompleted: Int = 0
     @State private var exportTotal: Int = 0
 
+    // MARK: - Auto Build state
+
+    /// True while the on-device auto-build pipeline is analyzing photos.
+    @State private var isAutoBuilding: Bool = false
+
+    /// The reviewable suggestion produced by the last auto-build run.
+    @State private var autoBuildSuggestion: AutoBuildSuggestion?
+
     // MARK: - Init
 
     init(document: Binding<SmartFotoDocument>) {
@@ -105,6 +113,15 @@ struct ProjectWindow: View {
         .toolbar {
             ToolbarItem(placement: .primaryAction) {
                 Button {
+                    runAutoBuild()
+                } label: {
+                    Label("Auto Build", systemImage: "sparkles")
+                }
+                .help("Rank photos and generate spreads automatically")
+                .disabled(isAutoBuilding || document.project.assets.isEmpty)
+            }
+            ToolbarItem(placement: .primaryAction) {
+                Button {
                     showSoftProof()
                 } label: {
                     Label("Soft Proof", systemImage: "doc.text.magnifyingglass")
@@ -137,6 +154,26 @@ struct ProjectWindow: View {
         .sheet(isPresented: $isExporting) {
             ExportProgressView(completed: exportCompleted, total: exportTotal)
                 .interactiveDismissDisabled(true)
+        }
+        .sheet(isPresented: Binding(
+            get: { autoBuildSuggestion != nil },
+            set: { if !$0 { autoBuildSuggestion = nil } }
+        )) {
+            if let suggestion = autoBuildSuggestion {
+                AutoBuildSuggestionView(
+                    suggestion: suggestion,
+                    document: $document,
+                    onApply: { applyAutoBuild(suggestion) },
+                    onCancel: { autoBuildSuggestion = nil }
+                )
+            }
+        }
+        .overlay {
+            if isAutoBuilding {
+                ProgressView("Analyzing photos…")
+                    .padding(24)
+                    .background(.regularMaterial, in: RoundedRectangle(cornerRadius: 12))
+            }
         }
         .safeAreaInset(edge: .bottom, spacing: 0) {
             VStack(spacing: 0) {
@@ -438,6 +475,26 @@ struct ProjectWindow: View {
         } else {
             presentSavePanel()
         }
+    }
+
+    // MARK: - Auto Build
+
+    /// Kicks off the on-device auto-build pipeline and shows the review sheet.
+    private func runAutoBuild() {
+        isAutoBuilding = true
+        let service = AutoBuildService()
+        Task {
+            let suggestion = await service.buildSuggestion(for: document)
+            autoBuildSuggestion = suggestion
+            isAutoBuilding = false
+        }
+    }
+
+    /// Replaces the document's spreads with the planned ones (cover preserved by
+    /// the planner) and dismisses the review sheet.
+    private func applyAutoBuild(_ suggestion: AutoBuildSuggestion) {
+        document.project.spreads = suggestion.plannedSpreads
+        autoBuildSuggestion = nil
     }
 
     /// On-demand soft proof from the toolbar: always shows the review, even when
