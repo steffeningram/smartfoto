@@ -26,7 +26,7 @@ struct PhotoAnalyzer {
 
         try? handler.perform([faceRequest, saliencyRequest, featureRequest])
 
-        let faces = (faceRequest.results as? [VNFaceObservation]) ?? []
+        let faces = faceRequest.results ?? []
         let faceArea = faces.reduce(0.0) { $0 + Double($1.boundingBox.width * $1.boundingBox.height) }
 
         var saliencyCoverage = 0.0
