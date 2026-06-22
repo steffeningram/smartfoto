@@ -1,0 +1,112 @@
+import Foundation
+import CoreGraphics
+import ImageIO
+import Vision
+
+/// The result of an auto-build run, presented to the user for review before it
+/// is applied to the document.
+struct AutoBuildSuggestion {
+    /// The full spread list (cover at index 0) the planner produced.
+    let plannedSpreads: [Spread]
+    /// Asset IDs kept and placed, in placement order.
+    let selected: [UUID]
+    /// Photos excluded, with a human-readable reason.
+    let dropped: [(assetID: UUID, reason: String)]
+}
+
+/// Orchestrates the on-device auto-build pipeline: load thumbnails → analyze
+/// (Vision, off-main) → de-duplicate → score → cluster chronologically → plan
+/// spreads. Marshals only the final value-type result back to the main actor.
+@MainActor
+final class AutoBuildService {
+
+    /// Runs the full pipeline for `document` and returns a reviewable suggestion.
+    /// Heavy work runs off the main thread; `BookProject`/`Asset`/`Data` are all
+    /// value types, so the snapshot is safe to hand to the background task.
+    func buildSuggestion(
+        for document: SmartFotoDocument,
+        options: AutoLayoutOptions = .default
+    ) async -> AutoBuildSuggestion {
+        let assets = document.project.assets
+        let thumbs = document.pendingThumbnailData
+        let coverSpread = document.project.spreads.first { $0.isCover } ?? .makeCover()
+
+        return await Task.detached(priority: .userInitiated) {
+            Self.runPipeline(assets: assets, thumbnails: thumbs,
+                             coverSpread: coverSpread, options: options,
+                             analyzer: PhotoAnalyzer())
+        }.value
+    }
+
+    /// Pure-ish pipeline body (no main-actor state). `nonisolated static` so it
+    /// can run on the detached task.
+    nonisolated private static func runPipeline(
+        assets: [Asset],
+        thumbnails: [String: Data],
+        coverSpread: Spread,
+        options: AutoLayoutOptions,
+        analyzer: PhotoAnalyzer
+    ) -> AutoBuildSuggestion {
+        struct Analyzed {
+            let asset: Asset
+            let score: Double
+            let featurePrint: VNFeaturePrintObservation?
+        }
+        var analyzed: [Analyzed] = []
+        for asset in assets {
+            guard let data = thumbnails[asset.thumbnailRelativePath],
+                  let cg = Self.cgImage(from: data) else { continue }
+            let out = analyzer.analyze(cgImage: cg,
+                                       pixelWidth: asset.pixelWidth,
+                                       pixelHeight: asset.pixelHeight)
+            analyzed.append(Analyzed(asset: asset,
+                                     score: PhotoScoring.composite(out.metrics),
+                                     featurePrint: out.featurePrint))
+        }
+
+        var dropped: [(assetID: UUID, reason: String)] = []
+
+        // De-duplicate (keep best per burst).
+        let dedupe = DuplicateGrouper.dedupe(
+            count: analyzed.count,
+            score: { analyzed[$0].score },
+            distance: { PhotoAnalyzer.distance(analyzed[$0].featurePrint, analyzed[$1].featurePrint) },
+            threshold: options.duplicateDistanceThreshold
+        )
+        for d in dedupe.dropped {
+            dropped.append((analyzed[d.index].asset.id, "Duplicate of a better shot"))
+        }
+
+        // Quality gate on the kept set.
+        var keepers: [Analyzed] = []
+        for idx in dedupe.kept {
+            let a = analyzed[idx]
+            if a.score < options.minQualityScore {
+                dropped.append((a.asset.id, String(format: "Low quality (%.0f%%)", a.score * 100)))
+            } else {
+                keepers.append(a)
+            }
+        }
+
+        // To ScoredAsset → chronological scenes → planned spreads.
+        let scored = keepers.map {
+            ScoredAsset(assetID: $0.asset.id, captureDate: $0.asset.captureDate, score: $0.score)
+        }
+        let scenes = ChronologicalGrouper.cluster(scored, gapSeconds: options.sceneGapSeconds)
+        let spreads = AutoLayoutPlanner.plan(scenes: scenes, coverSpread: coverSpread, options: options)
+
+        var selected: [UUID] = []
+        for spread in spreads where !spread.isCover {
+            for page in [spread.leftPage, spread.rightPage] {
+                for frame in page.frames { if let id = frame.assetID { selected.append(id) } }
+            }
+        }
+
+        return AutoBuildSuggestion(plannedSpreads: spreads, selected: selected, dropped: dropped)
+    }
+
+    nonisolated private static func cgImage(from data: Data) -> CGImage? {
+        guard let src = CGImageSourceCreateWithData(data as CFData, nil) else { return nil }
+        return CGImageSourceCreateImageAtIndex(src, 0, nil)
+    }
+}
