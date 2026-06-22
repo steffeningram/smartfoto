@@ -23,6 +23,16 @@ struct Asset: Codable, Identifiable {
     /// EXIF or TIFF capture date, if available.
     var captureDate: Date?
 
+    /// Composite 0…1 quality score from on-device analysis, computed at import
+    /// time and persisted. `nil` for assets imported before analysis existed
+    /// (the auto-build pipeline re-derives a score on demand for those).
+    var qualityScore: Double?
+
+    /// Vision feature-print vector (raw floats) used for near-duplicate
+    /// detection. Persisted so Auto Build needs no re-analysis. `nil` if the
+    /// asset has not been analysed.
+    var featurePrint: [Float]?
+
     // MARK: - Initialiser
 
     init(id: UUID = UUID(),
@@ -31,7 +41,9 @@ struct Asset: Codable, Identifiable {
          thumbnailRelativePath: String,
          pixelWidth: Int,
          pixelHeight: Int,
-         captureDate: Date? = nil) {
+         captureDate: Date? = nil,
+         qualityScore: Double? = nil,
+         featurePrint: [Float]? = nil) {
         self.id = id
         self.originalFileName = originalFileName
         self.relativePath = relativePath
@@ -39,6 +51,8 @@ struct Asset: Codable, Identifiable {
         self.pixelWidth = pixelWidth
         self.pixelHeight = pixelHeight
         self.captureDate = captureDate
+        self.qualityScore = qualityScore
+        self.featurePrint = featurePrint
     }
 
     // MARK: - DPI Calculation
