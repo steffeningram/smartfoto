@@ -33,4 +33,46 @@ enum AutoLayoutPlanner {
         }
         return page
     }
+
+    /// Generates the full spread list for a book: one or more interior spreads
+    /// per scene (scenes never share a spread), with the existing `coverSpread`
+    /// preserved at index 0. Pads with blank spreads up to
+    /// `options.minInteriorSpreads` so the book still meets Blurb's page minimum.
+    static func plan(
+        scenes: [[ScoredAsset]],
+        coverSpread: Spread,
+        options: AutoLayoutOptions
+    ) -> [Spread] {
+        var interior: [Spread] = []
+
+        for scene in scenes where !scene.isEmpty {
+            let ranked = scene.sorted { $0.score > $1.score }
+            let pageSizes = packPages(photoCount: ranked.count,
+                                      maxPerPage: options.maxPhotosPerPage)
+
+            // Slice the ranked scene into per-page chunks.
+            var cursor = 0
+            var pages: [Page] = []
+            for size in pageSizes {
+                let chunk = Array(ranked[cursor..<(cursor + size)])
+                pages.append(makePage(from: chunk))
+                cursor += size
+            }
+
+            // Pair pages into spreads (left, right); odd final page → blank right.
+            var i = 0
+            while i < pages.count {
+                let left = pages[i]
+                let right = (i + 1 < pages.count) ? pages[i + 1] : Page.makeBlank()
+                interior.append(Spread(isCover: false, leftPage: left, rightPage: right))
+                i += 2
+            }
+        }
+
+        while interior.count < options.minInteriorSpreads {
+            interior.append(Spread.makeBlank())
+        }
+
+        return [coverSpread] + interior
+    }
 }

@@ -38,4 +38,53 @@ final class AutoLayoutPlannerTests: XCTestCase {
         let page = AutoLayoutPlanner.makePage(from: [])
         XCTAssertEqual(page.photoCount, 0)
     }
+
+    private func scene(_ n: Int) -> [ScoredAsset] {
+        (0..<n).map { ScoredAsset(assetID: UUID(), captureDate: nil, score: Double($0) / 10.0) }
+    }
+
+    func testPlanPreservesCoverAtIndexZero() {
+        let cover = Spread.makeCover()
+        let spreads = AutoLayoutPlanner.plan(
+            scenes: [scene(2)], coverSpread: cover, options: .default
+        )
+        XCTAssertEqual(spreads.first?.id, cover.id)
+        XCTAssertTrue(spreads.first?.isCover ?? false)
+    }
+
+    func testPlanPadsToMinimumInteriorSpreads() {
+        var opts = AutoLayoutOptions.default
+        opts.minInteriorSpreads = 10
+        let spreads = AutoLayoutPlanner.plan(
+            scenes: [scene(2)], coverSpread: .makeCover(), options: opts
+        )
+        XCTAssertGreaterThanOrEqual(spreads.count, 11)
+    }
+
+    func testPlanKeepsScenesOnSeparateSpreads() {
+        var opts = AutoLayoutOptions.default
+        opts.maxPhotosPerPage = 4
+        opts.minInteriorSpreads = 0
+        let spreads = AutoLayoutPlanner.plan(
+            scenes: [scene(2), scene(2)], coverSpread: .makeCover(), options: opts
+        )
+        let interior = spreads.filter { !$0.isCover }
+        XCTAssertEqual(interior.count, 2)
+        XCTAssertEqual(interior[0].leftPage.photoCount, 2)
+        XCTAssertEqual(interior[0].rightPage.photoCount, 0)
+        XCTAssertEqual(interior[1].leftPage.photoCount, 2)
+    }
+
+    func testPlanSplitsLargeSceneAcrossSpreads() {
+        var opts = AutoLayoutOptions.default
+        opts.maxPhotosPerPage = 4
+        opts.minInteriorSpreads = 0
+        let spreads = AutoLayoutPlanner.plan(
+            scenes: [scene(12)], coverSpread: .makeCover(), options: opts
+        )
+        let interior = spreads.filter { !$0.isCover }
+        XCTAssertEqual(interior.count, 2)
+        let placed = interior.reduce(0) { $0 + $1.leftPage.photoCount + $1.rightPage.photoCount }
+        XCTAssertEqual(placed, 12)
+    }
 }
