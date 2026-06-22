@@ -20,6 +20,12 @@ struct PhotoTrayView: View {
     /// True while a placed photo is dragged over the tray (removal target).
     @State private var isRemoveTargeted = false
 
+    /// Drives the import-progress sheet while photos are imported & analysed
+    /// off the main thread (so large imports no longer freeze the window).
+    @State private var isImportingPhotos = false
+    @State private var importCompleted = 0
+    @State private var importTotal = 0
+
     /// Asset IDs currently placed on any page — used to badge "in use" thumbnails.
     private var usedAssetIDs: Set<UUID> {
         var ids = Set<UUID>()
@@ -71,6 +77,10 @@ struct PhotoTrayView: View {
             allowsMultipleSelection: true
         ) { result in
             handleImport(result: result)
+        }
+        .sheet(isPresented: $isImportingPhotos) {
+            ImportProgressView(completed: importCompleted, total: importTotal)
+                .interactiveDismissDisabled(true)
         }
     }
 
@@ -178,11 +188,28 @@ struct PhotoTrayView: View {
     // MARK: - Import Handling
 
     private func handleImport(result: Result<[URL], Error>) {
-        guard case .success(let urls) = result else { return }
-        let importResult = AssetImporter.importAssets(from: urls)
-        document.project.assets.append(contentsOf: importResult.assets)
-        document.pendingAssetData.merge(importResult.assetData) { _, new in new }
-        document.pendingThumbnailData.merge(importResult.thumbnailData) { _, new in new }
+        guard case .success(let urls) = result, !urls.isEmpty else { return }
+
+        importCompleted = 0
+        importTotal = urls.count
+        isImportingPhotos = true
+
+        // Import + on-device analysis are CPU/IO heavy; run them off the main
+        // thread (mirrors the async export path) so the window stays responsive.
+        DispatchQueue.global(qos: .userInitiated).async {
+            let importResult = AssetImporter.importAssets(from: urls, analyze: true) { completed, total in
+                DispatchQueue.main.async {
+                    importCompleted = completed
+                    importTotal = total
+                }
+            }
+            DispatchQueue.main.async {
+                document.project.assets.append(contentsOf: importResult.assets)
+                document.pendingAssetData.merge(importResult.assetData) { _, new in new }
+                document.pendingThumbnailData.merge(importResult.thumbnailData) { _, new in new }
+                isImportingPhotos = false
+            }
+        }
     }
 }
 
