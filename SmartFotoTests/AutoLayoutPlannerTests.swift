@@ -83,8 +83,36 @@ final class AutoLayoutPlannerTests: XCTestCase {
             scenes: [scene(12)], coverSpread: .makeCover(), options: opts
         )
         let interior = spreads.filter { !$0.isCover }
-        XCTAssertEqual(interior.count, 2)
+        // Varied page sizing spreads a 12-photo scene across multiple spreads;
+        // the exact count depends on the layout palette, but every photo must
+        // be placed and nothing dropped.
+        XCTAssertGreaterThanOrEqual(interior.count, 2)
         let placed = interior.reduce(0) { $0 + $1.leftPage.photoCount + $1.rightPage.photoCount }
         XCTAssertEqual(placed, 12)
+    }
+
+    // MARK: - Varied page sizing
+
+    func testPageSizesSumToPhotoCount() {
+        for count in 1...40 {
+            let sizes = AutoLayoutPlanner.pageSizesForScene(photoCount: count, maxPerPage: 4, seed: count)
+            XCTAssertEqual(sizes.reduce(0, +), count, "sizes must place every photo for count \(count)")
+            XCTAssertTrue(sizes.allSatisfy { $0 >= 1 && $0 <= 4 }, "each page within 1...maxPerPage for count \(count)")
+        }
+    }
+
+    func testPageSizesLeadWithHeroForLargeScene() {
+        let sizes = AutoLayoutPlanner.pageSizesForScene(photoCount: 12, maxPerPage: 4, seed: 0)
+        XCTAssertEqual(sizes.first, 1, "a substantial scene should lead with a single hero page")
+    }
+
+    func testPageSizesAreVariedNotAllFour() {
+        // The whole point of the fix: a big scene must NOT be all 4-up pages.
+        let sizes = AutoLayoutPlanner.pageSizesForScene(photoCount: 24, maxPerPage: 4, seed: 0)
+        XCTAssertGreaterThan(Set(sizes).count, 1, "page sizes should vary, not repeat one grid")
+    }
+
+    func testPageSizesEmptyForZero() {
+        XCTAssertEqual(AutoLayoutPlanner.pageSizesForScene(photoCount: 0, maxPerPage: 4, seed: 3), [])
     }
 }

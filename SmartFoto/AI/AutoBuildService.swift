@@ -50,18 +50,28 @@ final class AutoBuildService {
         struct Analyzed {
             let asset: Asset
             let score: Double
-            let featurePrint: VNFeaturePrintObservation?
+            let featurePrint: [Float]?
         }
         var analyzed: [Analyzed] = []
         for asset in assets {
-            guard let data = thumbnails[asset.thumbnailRelativePath],
-                  let cg = Self.cgImage(from: data) else { continue }
-            let out = analyzer.analyze(cgImage: cg,
-                                       pixelWidth: asset.pixelWidth,
-                                       pixelHeight: asset.pixelHeight)
-            analyzed.append(Analyzed(asset: asset,
-                                     score: PhotoScoring.composite(out.metrics),
-                                     featurePrint: out.featurePrint))
+            // Prefer the score + feature print persisted at import time. If
+            // absent (e.g. an older project), analyse the thumbnail now. If
+            // neither is possible, still include the asset with a neutral score
+            // so it is NEVER silently dropped — every imported photo ends up
+            // either placed or explicitly listed as skipped.
+            if let score = asset.qualityScore {
+                analyzed.append(Analyzed(asset: asset, score: score, featurePrint: asset.featurePrint))
+            } else if let data = thumbnails[asset.thumbnailRelativePath],
+                      let cg = Self.cgImage(from: data) {
+                let out = analyzer.analyze(cgImage: cg,
+                                           pixelWidth: asset.pixelWidth,
+                                           pixelHeight: asset.pixelHeight)
+                analyzed.append(Analyzed(asset: asset,
+                                         score: PhotoScoring.composite(out.metrics),
+                                         featurePrint: PhotoAnalyzer.featureVector(out.featurePrint)))
+            } else {
+                analyzed.append(Analyzed(asset: asset, score: 0.5, featurePrint: nil))
+            }
         }
 
         var dropped: [(assetID: UUID, reason: String)] = []
@@ -70,7 +80,7 @@ final class AutoBuildService {
         let dedupe = DuplicateGrouper.dedupe(
             count: analyzed.count,
             score: { analyzed[$0].score },
-            distance: { PhotoAnalyzer.distance(analyzed[$0].featurePrint, analyzed[$1].featurePrint) },
+            distance: { PhotoAnalyzer.vectorDistance(analyzed[$0].featurePrint, analyzed[$1].featurePrint) },
             threshold: options.duplicateDistanceThreshold
         )
         for d in dedupe.dropped {
