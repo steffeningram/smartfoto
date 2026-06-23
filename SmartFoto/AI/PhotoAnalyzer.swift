@@ -67,8 +67,10 @@ struct PhotoAnalyzer {
     static func featureVector(_ obs: VNFeaturePrintObservation?) -> [Float]? {
         guard let obs, obs.elementType == .float, obs.elementCount > 0 else { return nil }
         let count = obs.elementCount
+        // `Data` gives no alignment guarantee, so read each element with an
+        // unaligned load rather than binding the raw buffer to `Float`.
         return obs.data.withUnsafeBytes { raw -> [Float] in
-            Array(raw.bindMemory(to: Float.self).prefix(count))
+            (0..<count).map { raw.loadUnaligned(fromByteOffset: $0 * MemoryLayout<Float>.stride, as: Float.self) }
         }
     }
 
@@ -87,13 +89,14 @@ struct PhotoAnalyzer {
     }
 
     /// Convenience for the importer: decodes image bytes and returns the
-    /// composite quality score plus the persistable feature vector. Returns a
-    /// zero score / nil vector if the bytes can't be decoded (the asset is still
-    /// imported — it is never silently dropped from the book).
+    /// composite quality score plus the persistable feature vector. On decode
+    /// failure returns a *neutral* score (and nil vector) — not zero — so the
+    /// asset still clears the auto-build quality gate and is placed rather than
+    /// being dropped as "low quality". The photo is never silently dropped.
     func analyzeForImport(imageData: Data, pixelWidth: Int, pixelHeight: Int) -> (score: Double, featurePrint: [Float]?) {
         guard let src = CGImageSourceCreateWithData(imageData as CFData, nil),
               let cg = CGImageSourceCreateImageAtIndex(src, 0, nil) else {
-            return (0, nil)
+            return (0.5, nil)
         }
         let out = analyze(cgImage: cg, pixelWidth: pixelWidth, pixelHeight: pixelHeight)
         return (PhotoScoring.composite(out.metrics), Self.featureVector(out.featurePrint))

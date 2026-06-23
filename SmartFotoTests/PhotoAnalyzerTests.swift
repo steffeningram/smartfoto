@@ -29,4 +29,14 @@ final class PhotoAnalyzerTests: XCTestCase {
         XCTAssertEqual(PhotoAnalyzer.vectorDistance([1, 2, 3], [1, 2]), .greatestFiniteMagnitude)
         XCTAssertEqual(PhotoAnalyzer.vectorDistance([], []), .greatestFiniteMagnitude)
     }
+
+    func testAnalyzeForImportReturnsNeutralScoreWhenBytesUndecodable() {
+        // Undecodable bytes must yield a NEUTRAL score (so the asset still clears
+        // the quality gate and is placed) — not 0, which would drop it.
+        let result = PhotoAnalyzer().analyzeForImport(
+            imageData: Data([0x00, 0x01, 0x02, 0x03]), pixelWidth: 100, pixelHeight: 100
+        )
+        XCTAssertEqual(result.score, 0.5, accuracy: 1e-9)
+        XCTAssertNil(result.featurePrint)
+    }
 }

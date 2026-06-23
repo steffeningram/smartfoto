@@ -43,6 +43,8 @@ struct AutoLayoutOptions: Equatable {
     /// Capture-date gap (seconds) above which a new scene starts.
     var sceneGapSeconds: TimeInterval = 30 * 60
     /// Feature-print distance below which two photos are treated as duplicates.
+    /// Calibrated for the Euclidean (L2) distance between Vision's L2-normalized
+    /// image feature prints; revisit if the feature-print format changes.
     var duplicateDistanceThreshold: Float = 0.35
 
     static let `default` = AutoLayoutOptions()

@@ -34,7 +34,7 @@ struct ImportProgressView: View {
     }
 
     private var label: String {
-        guard total > 0 else { return "Preparing…" }
-        return "Photo \(max(completed, 1)) of \(total)"
+        guard total > 0, completed > 0 else { return "Preparing…" }
+        return "Photo \(completed) of \(total)"
     }
 }
