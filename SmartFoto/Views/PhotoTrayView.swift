@@ -59,6 +59,7 @@ struct PhotoTrayView: View {
                         .labelStyle(.iconOnly)
                 }
                 .help("Import Photos…")
+                .disabled(isImportingPhotos)
             }
             .padding(.horizontal, 12)
             .padding(.vertical, 8)
@@ -99,6 +100,7 @@ struct PhotoTrayView: View {
                 isImporting = true
             }
             .buttonStyle(.borderedProminent)
+            .disabled(isImportingPhotos)
             Spacer()
         }
         .frame(maxWidth: .infinity)
