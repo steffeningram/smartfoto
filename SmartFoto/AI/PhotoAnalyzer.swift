@@ -12,6 +12,7 @@ struct PhotoAnalyzer {
     struct Output {
         let metrics: PhotoMetrics
         let featurePrint: VNFeaturePrintObservation?
+        let focalPoint: CGPoint?
     }
 
     /// Analyses a single image. `megapixels` is taken from the supplied
@@ -40,6 +41,26 @@ struct PhotoAnalyzer {
 
         let featurePrint = featureRequest.results?.first as? VNFeaturePrintObservation
 
+        // Focal point: area-weighted centroid of faces (top-left origin), else the
+        // largest salient object's centre, else nil.
+        var focalPoint: CGPoint? = nil
+        if !faces.isEmpty {
+            var sx = 0.0, sy = 0.0, area = 0.0
+            for f in faces {
+                let b = f.boundingBox
+                let a = Double(b.width * b.height)
+                sx += Double(b.midX) * a
+                sy += (1.0 - Double(b.midY)) * a
+                area += a
+            }
+            if area > 0 { focalPoint = CGPoint(x: sx / area, y: sy / area) }
+        } else if let obj = (saliencyRequest.results?.first as? VNSaliencyImageObservation)?
+                    .salientObjects?.max(by: { $0.boundingBox.width * $0.boundingBox.height
+                                              < $1.boundingBox.width * $1.boundingBox.height }) {
+            let b = obj.boundingBox
+            focalPoint = CGPoint(x: Double(b.midX), y: 1.0 - Double(b.midY))
+        }
+
         let megapixels = Double(pixelWidth * pixelHeight) / 1_000_000.0
         let sharpness = Self.sharpness(of: cgImage)
 
@@ -50,7 +71,7 @@ struct PhotoAnalyzer {
             saliencyCoverage: saliencyCoverage,
             megapixels: megapixels
         )
-        return Output(metrics: metrics, featurePrint: featurePrint)
+        return Output(metrics: metrics, featurePrint: featurePrint, focalPoint: focalPoint)
     }
 
     /// Distance between two feature prints (smaller = more similar). Returns a
@@ -89,17 +110,19 @@ struct PhotoAnalyzer {
     }
 
     /// Convenience for the importer: decodes image bytes and returns the
-    /// composite quality score plus the persistable feature vector. On decode
-    /// failure returns a *neutral* score (and nil vector) — not zero — so the
-    /// asset still clears the auto-build quality gate and is placed rather than
-    /// being dropped as "low quality". The photo is never silently dropped.
-    func analyzeForImport(imageData: Data, pixelWidth: Int, pixelHeight: Int) -> (score: Double, featurePrint: [Float]?) {
+    /// composite quality score, the persistable feature vector, and the focal
+    /// point for smart cropping. On decode failure returns a *neutral* score
+    /// (and nil vector/focal-point) — not zero — so the asset still clears the
+    /// auto-build quality gate and is placed rather than being dropped as "low
+    /// quality". The photo is never silently dropped.
+    func analyzeForImport(imageData: Data, pixelWidth: Int, pixelHeight: Int)
+        -> (score: Double, featurePrint: [Float]?, focalPoint: CGPoint?) {
         guard let src = CGImageSourceCreateWithData(imageData as CFData, nil),
               let cg = CGImageSourceCreateImageAtIndex(src, 0, nil) else {
-            return (0.5, nil)
+            return (0.5, nil, nil)
         }
         let out = analyze(cgImage: cg, pixelWidth: pixelWidth, pixelHeight: pixelHeight)
-        return (PhotoScoring.composite(out.metrics), Self.featureVector(out.featurePrint))
+        return (PhotoScoring.composite(out.metrics), Self.featureVector(out.featurePrint), out.focalPoint)
     }
 
     /// Downsamples to a small grayscale buffer and runs `SharpnessScorer`.

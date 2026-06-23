@@ -38,5 +38,6 @@ final class PhotoAnalyzerTests: XCTestCase {
         )
         XCTAssertEqual(result.score, 0.5, accuracy: 1e-9)
         XCTAssertNil(result.featurePrint)
+        XCTAssertNil(result.focalPoint)
     }
 }

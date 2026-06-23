@@ -101,6 +101,7 @@ enum AssetImporter {
             // (fast, sufficient for scoring); fall back to the original bytes.
             var qualityScore: Double? = nil
             var featurePrint: [Float]? = nil
+            var focalPoint: CGPoint? = nil
             if let analyzer {
                 let result = analyzer.analyzeForImport(
                     imageData: thumbData_ ?? data,
@@ -109,6 +110,7 @@ enum AssetImporter {
                 )
                 qualityScore = result.score
                 featurePrint = result.featurePrint
+                focalPoint = result.focalPoint
             }
 
             let asset = Asset(
@@ -120,7 +122,8 @@ enum AssetImporter {
                 pixelHeight: pixelHeight,
                 captureDate: captureDate,
                 qualityScore: qualityScore,
-                featurePrint: featurePrint
+                featurePrint: featurePrint,
+                focalPoint: focalPoint
             )
 
             assets.append(asset)
