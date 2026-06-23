@@ -36,12 +36,23 @@ enum AssetImporter {
     ///
     /// - Parameter urls: File URLs of images to import (must be accessible).
     /// - Returns: `ImportResult` with new `Asset` records and their data blobs.
-    static func importAssets(from urls: [URL]) -> ImportResult {
+    static func importAssets(
+        from urls: [URL],
+        analyze: Bool = false,
+        progress: ((_ completed: Int, _ total: Int) -> Void)? = nil
+    ) -> ImportResult {
         var assets: [Asset] = []
         var assetData: [String: Data] = [:]
         var thumbnailData: [String: Data] = [:]
 
-        for url in urls {
+        let total = urls.count
+        // Reused per import; `PhotoAnalyzer` is stateless so this is cheap.
+        let analyzer = analyze ? PhotoAnalyzer() : nil
+
+        for (index, url) in urls.enumerated() {
+            // Report progress for every URL, including ones we skip below.
+            defer { progress?(index + 1, total) }
+
             guard let data = try? Data(contentsOf: url) else { continue }
 
             let assetID = UUID()
@@ -84,6 +95,22 @@ enum AssetImporter {
                 thumbData_ = jpegData(from: thumbImage)
             }
 
+            // On-device analysis at import time (off the main thread via the
+            // caller). The score + feature print are persisted on the asset so
+            // Auto Build needs no re-analysis. Run on the thumbnail when present
+            // (fast, sufficient for scoring); fall back to the original bytes.
+            var qualityScore: Double? = nil
+            var featurePrint: [Float]? = nil
+            if let analyzer {
+                let result = analyzer.analyzeForImport(
+                    imageData: thumbData_ ?? data,
+                    pixelWidth: pixelWidth,
+                    pixelHeight: pixelHeight
+                )
+                qualityScore = result.score
+                featurePrint = result.featurePrint
+            }
+
             let asset = Asset(
                 id: assetID,
                 originalFileName: fileName,
@@ -91,7 +118,9 @@ enum AssetImporter {
                 thumbnailRelativePath: thumbFileName,
                 pixelWidth: pixelWidth,
                 pixelHeight: pixelHeight,
-                captureDate: captureDate
+                captureDate: captureDate,
+                qualityScore: qualityScore,
+                featurePrint: featurePrint
             )
 
             assets.append(asset)
