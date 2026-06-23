@@ -1,4 +1,5 @@
 import Foundation
+import CoreGraphics
 
 /// Metadata for a photo asset imported into the book project.
 ///
@@ -33,6 +34,10 @@ struct Asset: Codable, Identifiable {
     /// asset has not been analysed.
     var featurePrint: [Float]?
 
+    /// Subject focal point (normalized 0–1, top-left origin) for smart cropping.
+    /// Computed at import from faces → saliency. `nil` → center crop.
+    var focalPoint: CGPoint?
+
     // MARK: - Initialiser
 
     init(id: UUID = UUID(),
@@ -43,7 +48,8 @@ struct Asset: Codable, Identifiable {
          pixelHeight: Int,
          captureDate: Date? = nil,
          qualityScore: Double? = nil,
-         featurePrint: [Float]? = nil) {
+         featurePrint: [Float]? = nil,
+         focalPoint: CGPoint? = nil) {
         self.id = id
         self.originalFileName = originalFileName
         self.relativePath = relativePath
@@ -53,6 +59,7 @@ struct Asset: Codable, Identifiable {
         self.captureDate = captureDate
         self.qualityScore = qualityScore
         self.featurePrint = featurePrint
+        self.focalPoint = focalPoint
     }
 
     // MARK: - DPI Calculation
