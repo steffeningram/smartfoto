@@ -30,6 +30,19 @@ struct ScoredAsset: Equatable {
     let captureDate: Date?
     /// Composite 0…1 quality score from `PhotoScoring.composite`.
     let score: Double
+    /// Source image aspect ratio (width / height); 1.0 if unknown.
+    var imageAspect: Double = 1.0
+    /// Subject focal point (normalized 0–1, top-left origin) for smart cropping.
+    var focalPoint: CGPoint?
+
+    init(assetID: UUID, captureDate: Date?, score: Double,
+         imageAspect: Double = 1.0, focalPoint: CGPoint? = nil) {
+        self.assetID = assetID
+        self.captureDate = captureDate
+        self.score = score
+        self.imageAspect = imageAspect
+        self.focalPoint = focalPoint
+    }
 }
 
 /// Tunables for the auto-build pipeline.

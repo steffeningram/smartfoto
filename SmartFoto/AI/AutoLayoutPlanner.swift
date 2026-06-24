@@ -1,4 +1,5 @@
 import Foundation
+import CoreGraphics
 
 /// Pure layout planning: turns chronological scenes of scored photos into a
 /// sequence of `Spread`s using the existing count-matched `LayoutTemplate`
@@ -49,19 +50,70 @@ enum AutoLayoutPlanner {
         return pages
     }
 
-    /// Builds a single `Page` for the given photos: picks the count-matched
-    /// template, then assigns photos to frame slots **best-score first** so the
-    /// strongest shot occupies slot 0 (the hero/feature slot in every built-in
-    /// template). Newly placed photos get the aspect-fill `.identity` transform.
-    static func makePage(from photos: [ScoredAsset]) -> Page {
+    /// Builds a page for the given photos on a page of `pageAspect`
+    /// (pageWidth/pageHeight). Counts 1–4 use orientation-aware curated templates;
+    /// counts 5–16 use the procedural justified-rows engine. Photos are assigned
+    /// best-score→largest-slot (hero) then by aspect fit, and each gets a
+    /// smart-crop transform from its focal point.
+    static func makePage(from photos: [ScoredAsset], pageAspect: Double) -> Page {
         guard !photos.isEmpty else { return Page.makeBlank() }
-        let template = LayoutTemplate.template(forPhotoCount: photos.count)
-        var page = Page.makeBlank(templateID: template.id)
         let ranked = photos.sorted { $0.score > $1.score }
-        for (slot, photo) in ranked.enumerated() {
-            guard let idx = page.frames.firstIndex(where: { $0.slotIndex == slot }) else { break }
-            page.frames[idx].assetID = photo.assetID
-            page.frames[idx].transform = .identity
+        let n = ranked.count
+
+        // 1. Slot rects + template id.
+        let slotRects: [CGRect]
+        let templateID: String
+        if n <= 4 {
+            let orientations = ranked.map { PhotoOrientation.classify(aspect: $0.imageAspect) }
+            let tmpl = LayoutTemplate.template(forPhotoCount: n, orientations: orientations, pageAspect: pageAspect)
+            slotRects = tmpl.frameRects.map { $0.cgRect }
+            templateID = tmpl.id
+        } else if n <= 16 {
+            slotRects = JustifiedRowsLayout.slots(aspects: ranked.map { $0.imageAspect }, pageAspect: pageAspect)
+            templateID = "procedural.justified.\(n)"
+        } else {
+            return makePage(from: Array(ranked.prefix(16)), pageAspect: pageAspect)
+        }
+
+        // 2. Assign photos to slots: best photo → largest slot; remaining slots
+        //    (area-desc) take the best aspect-fit remaining photo.
+        let slotOrder = slotRects.indices.sorted {
+            (slotRects[$0].width * slotRects[$0].height) > (slotRects[$1].width * slotRects[$1].height)
+        }
+        var remainingPhotos = Array(ranked.indices)
+        var assignment = [Int: Int]()
+        if let firstSlot = slotOrder.first, !remainingPhotos.isEmpty {
+            assignment[firstSlot] = remainingPhotos.removeFirst()
+        }
+        for slot in slotOrder.dropFirst() {
+            guard !remainingPhotos.isEmpty else { break }
+            let slotA = PhotoOrientation.slotAspect(slotRects[slot], pageAspect: pageAspect)
+            let pick = remainingPhotos.min {
+                abs(ranked[$0].imageAspect - slotA) < abs(ranked[$1].imageAspect - slotA)
+            }!
+            assignment[slot] = pick
+            remainingPhotos.removeAll { $0 == pick }
+        }
+
+        // 3. Build the page (procedural pages carry their rects; see Page.customFrameRects).
+        var page: Page
+        if templateID.hasPrefix("procedural.") {
+            page = Page(templateID: templateID,
+                        frames: slotRects.indices.map { PhotoFrame(slotIndex: $0) },
+                        customFrameRects: slotRects.map { CodableCGRect($0) })
+        } else {
+            page = Page.makeBlank(templateID: templateID)
+        }
+        for slot in slotRects.indices {
+            guard let pIdx = assignment[slot] else { continue }
+            let photo = ranked[pIdx]
+            let slotA = PhotoOrientation.slotAspect(slotRects[slot], pageAspect: pageAspect)
+            let t = SmartCrop.transform(focalPoint: photo.focalPoint,
+                                        imageAspect: photo.imageAspect, slotAspect: slotA)
+            if let fi = page.frames.firstIndex(where: { $0.slotIndex == slot }) {
+                page.frames[fi].assetID = photo.assetID
+                page.frames[fi].transform = t
+            }
         }
         return page
     }
@@ -73,7 +125,8 @@ enum AutoLayoutPlanner {
     static func plan(
         scenes: [[ScoredAsset]],
         coverSpread: Spread,
-        options: AutoLayoutOptions
+        options: AutoLayoutOptions,
+        pageAspect: Double
     ) -> [Spread] {
         var interior: [Spread] = []
 
@@ -88,7 +141,7 @@ enum AutoLayoutPlanner {
             var pages: [Page] = []
             for size in pageSizes {
                 let chunk = Array(ranked[cursor..<(cursor + size)])
-                pages.append(makePage(from: chunk))
+                pages.append(makePage(from: chunk, pageAspect: pageAspect))
                 cursor += size
             }
 
