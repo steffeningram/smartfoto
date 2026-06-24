@@ -21,6 +21,10 @@ struct Page: Codable, Identifiable {
     var texts: [TextElement]
     /// Page background.
     var background: BackgroundFill
+    /// Per-slot normalized rects for pages whose layout is computed at runtime
+    /// (procedural justified-rows) rather than referencing a built-in template.
+    /// `nil` for ordinary template-based pages.
+    var customFrameRects: [CodableCGRect]?
 
     // MARK: - Initialiser
 
@@ -28,12 +32,25 @@ struct Page: Codable, Identifiable {
          templateID: String = LayoutTemplate.fullBleedID,
          frames: [PhotoFrame] = [],
          texts: [TextElement] = [],
-         background: BackgroundFill = .none) {
+         background: BackgroundFill = .none,
+         customFrameRects: [CodableCGRect]? = nil) {
         self.id = id
         self.templateID = templateID
         self.frames = frames
         self.texts = texts
         self.background = background
+        self.customFrameRects = customFrameRects
+    }
+
+    /// The normalized rect for a slot: custom rects (procedural pages) take
+    /// precedence, otherwise the built-in template's rect. `nil` if out of range.
+    func normalizedSlotRect(_ slotIndex: Int) -> CGRect? {
+        if let custom = customFrameRects, slotIndex >= 0, slotIndex < custom.count {
+            return custom[slotIndex].cgRect
+        }
+        guard let t = LayoutTemplate.template(for: templateID),
+              slotIndex >= 0, slotIndex < t.frameRects.count else { return nil }
+        return t.frameRects[slotIndex].cgRect
     }
 
     // MARK: - Factory
