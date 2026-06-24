@@ -131,8 +131,26 @@ struct SpreadCanvasView: View {
         let binding = frameBinding(spreadSide: isLeft ? .left : .right, frameIndex: frameIndex)
         var frame = binding.wrappedValue
         frame.assetID = id
-        frame.transform = .identity
+        let page = isLeft ? spread.leftPage : spread.rightPage
+        let slotRect = page.normalizedSlotRect(frame.slotIndex) ?? CGRect(x: 0, y: 0, width: 1, height: 1)
+        frame.transform = smartTransform(assetID: id, slotRect: slotRect)
         binding.wrappedValue = frame
+    }
+
+    /// Page aspect (width / height) for the current book trim.
+    private var pageAspect: Double {
+        let trim = spec.trimSize
+        return trim.height > 0 ? Double(trim.width / trim.height) : 1.0
+    }
+
+    /// A focal-point-aware crop transform for a freshly-placed photo, so manual
+    /// drops/auto-arrange keep faces in frame (matching auto-build). Falls back to
+    /// `.identity` when the asset or its focal point is unknown.
+    private func smartTransform(assetID: UUID, slotRect: CGRect) -> PhotoTransform {
+        guard let asset = document.project.assets.first(where: { $0.id == assetID }) else { return .identity }
+        let imageAspect = asset.pixelHeight > 0 ? Double(asset.pixelWidth) / Double(asset.pixelHeight) : 1.0
+        let slotAspect = PhotoOrientation.slotAspect(slotRect, pageAspect: pageAspect)
+        return SmartCrop.transform(focalPoint: asset.focalPoint, imageAspect: imageAspect, slotAspect: slotAspect)
     }
 
     /// Combines the photos already on the page with the newly dropped ones, picks
@@ -149,6 +167,7 @@ struct SpreadCanvasView: View {
         var placed: [(id: UUID, transform: PhotoTransform)] = page.frames
             .compactMap { f in f.assetID.map { (id: $0, transform: f.transform) } }
         let existing = Set(placed.map { $0.id })
+        let newIDs = Set(ids).subtracting(existing)
         for id in ids where !existing.contains(id) {
             placed.append((id: id, transform: .identity))
         }
@@ -159,7 +178,15 @@ struct SpreadCanvasView: View {
         var frames = template.reflowedFrames(from: [])
         for (i, item) in placed.prefix(frames.count).enumerated() {
             frames[i].assetID = item.id
-            frames[i].transform = item.transform
+            if newIDs.contains(item.id) {
+                // Newly added photos get a focal-point-aware crop; existing photos
+                // keep the crop the user already set.
+                let rect = template.frameRects[safe: frames[i].slotIndex]?.cgRect
+                    ?? CGRect(x: 0, y: 0, width: 1, height: 1)
+                frames[i].transform = smartTransform(assetID: item.id, slotRect: rect)
+            } else {
+                frames[i].transform = item.transform
+            }
         }
         page.templateID = template.id
         page.frames = frames
