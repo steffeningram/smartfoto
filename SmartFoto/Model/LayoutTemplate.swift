@@ -325,6 +325,29 @@ struct LayoutTemplate: Codable, Identifiable {
         return template(for: id) ?? builtIn[0]
     }
 
+    /// Orientation-aware template choice: among templates whose slot count equals
+    /// `orientations.count`, pick the one whose slot orientations (on a page of
+    /// `pageAspect`) best match the page's photo orientations. Ties fall back to
+    /// the count-default template for stability.
+    static func template(forPhotoCount count: Int,
+                         orientations: [PhotoOrientation],
+                         pageAspect: Double) -> LayoutTemplate {
+        let slots = max(1, count)
+        let candidates = builtIn.filter { $0.slotCount == slots }
+        guard candidates.count > 1 else { return template(forPhotoCount: slots) }
+
+        let want = orientations.sorted { $0.rank < $1.rank }
+        func score(_ t: LayoutTemplate) -> Int {
+            let have = PhotoOrientation.signature(t.frameRects.map { $0.cgRect }, pageAspect: pageAspect)
+                .sorted { $0.rank < $1.rank }
+            return zip(want, have).reduce(0) { $0 + ($1.0 == $1.1 ? 1 : 0) }
+        }
+        let best = candidates.max { score($0) < score($1) }
+        let def = template(forPhotoCount: slots)
+        if let best, score(best) > score(def) { return best }
+        return def
+    }
+
     /// Returns the next/previous template among those whose slot count matches the
     /// given photo count, advancing by `step` (e.g. +1 / -1) with wraparound. Used
     /// by the ↑/↓ keyboard layout switcher so cycling never drops a photo. If there
