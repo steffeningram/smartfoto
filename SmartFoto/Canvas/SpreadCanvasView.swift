@@ -189,12 +189,11 @@ struct SpreadCanvasView: View {
     private func handlePageDrop(_ item: PhotoDragItem, at location: CGPoint,
                                 pageSize: CGSize, isLeft: Bool) -> Bool {
         let page = isLeft ? spread.leftPage : spread.rightPage
-        let template = LayoutTemplate.template(for: page.templateID)
         let bounds = CGRect(origin: .zero, size: pageSize)
 
         var hitIndex: Int?
         for (i, f) in page.frames.enumerated() {
-            let normRect = template?.frameRects[safe: f.slotIndex]?.cgRect
+            let normRect = page.normalizedSlotRect(f.slotIndex)
                 ?? CGRect(x: 0, y: 0, width: 1, height: 1)
             if CanvasGeometry.frame(for: normRect, in: bounds).contains(location) {
                 hitIndex = i
@@ -247,7 +246,6 @@ struct SpreadCanvasView: View {
     @ViewBuilder
     private func pageView(page: Page, pageSize: CGSize, isLeft: Bool) -> some View {
         let pageDrawingBounds = CGRect(origin: .zero, size: pageSize)
-        let template = LayoutTemplate.template(for: page.templateID)
         let bleedPts = CGFloat(spec.bleed) * pointsPerInch(pageSize: pageSize)
         let safePts  = CGFloat(spec.safeMargin) * pointsPerInch(pageSize: pageSize)
 
@@ -257,7 +255,7 @@ struct SpreadCanvasView: View {
 
             // Photo frames
             ForEach(Array(page.frames.enumerated()), id: \.element.id) { fi, frame in
-                let normRect = template?.frameRects[safe: frame.slotIndex]?.cgRect
+                let normRect = page.normalizedSlotRect(frame.slotIndex)
                     ?? CGRect(x: 0, y: 0, width: 1, height: 1)
                 let frameRect = CanvasGeometry.frame(for: normRect, in: pageDrawingBounds)
 

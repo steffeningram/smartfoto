@@ -551,20 +551,14 @@ enum PDFExporter {
         context ctx: CGContext,
         colorSpace: CGColorSpace
     ) {
-        let template = LayoutTemplate.template(for: page.templateID)
-
         for frame in page.frames {
             guard
                 let assetID = frame.assetID,
                 let asset   = assetMap[assetID]
             else { continue }
 
-            let normRect: CGRect
-            if let t = template, frame.slotIndex < t.frameRects.count {
-                normRect = t.frameRects[frame.slotIndex].cgRect
-            } else {
-                normRect = CGRect(x: 0, y: 0, width: 1, height: 1)
-            }
+            let normRect = page.normalizedSlotRect(frame.slotIndex)
+                ?? CGRect(x: 0, y: 0, width: 1, height: 1)
 
             var frameRect = CanvasGeometry.frame(for: normRect, in: contentBounds)
             if bleedExpansion > 0 {

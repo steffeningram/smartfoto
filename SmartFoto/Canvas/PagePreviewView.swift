@@ -13,13 +13,12 @@ struct PagePreviewView: View {
     var body: some View {
         GeometryReader { geo in
             let bounds = CGRect(origin: .zero, size: geo.size)
-            let template = LayoutTemplate.template(for: page.templateID)
 
             ZStack(alignment: .topLeading) {
                 backgroundFill
 
                 ForEach(page.frames) { frame in
-                    let normRect = normalizedRect(for: frame, template: template)
+                    let normRect = normalizedRect(for: frame)
                     let r = CanvasGeometry.frame(for: normRect, in: bounds)
                     cell(for: frame)
                         .frame(width: r.width, height: r.height)
@@ -41,11 +40,8 @@ struct PagePreviewView: View {
         }
     }
 
-    private func normalizedRect(for frame: PhotoFrame, template: LayoutTemplate?) -> CGRect {
-        if let t = template, frame.slotIndex < t.frameRects.count {
-            return t.frameRects[frame.slotIndex].cgRect
-        }
-        return CGRect(x: 0, y: 0, width: 1, height: 1)
+    private func normalizedRect(for frame: PhotoFrame) -> CGRect {
+        page.normalizedSlotRect(frame.slotIndex) ?? CGRect(x: 0, y: 0, width: 1, height: 1)
     }
 
     @ViewBuilder

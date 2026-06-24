@@ -20,23 +20,37 @@ final class AutoLayoutPlannerTests: XCTestCase {
         XCTAssertEqual(AutoLayoutPlanner.packPages(photoCount: 0, maxPerPage: 4), [])
     }
 
-    func testMakePageUsesCountMatchedTemplateAndAssignsBestToSlotZero() {
-        let lo = ScoredAsset(assetID: UUID(), captureDate: nil, score: 0.2)
-        let hi = ScoredAsset(assetID: UUID(), captureDate: nil, score: 0.9)
-        let mid = ScoredAsset(assetID: UUID(), captureDate: nil, score: 0.5)
+    private func scoredP(_ score: Double, aspect: Double, focal: CGPoint? = nil) -> ScoredAsset {
+        ScoredAsset(assetID: UUID(), captureDate: nil, score: score, imageAspect: aspect, focalPoint: focal)
+    }
 
-        let page = AutoLayoutPlanner.makePage(from: [lo, hi, mid])
-
-        XCTAssertEqual(page.templateID, LayoutTemplate.template(forPhotoCount: 3).id)
-        XCTAssertEqual(page.frames.count, 3)
-        XCTAssertEqual(page.photoCount, 3)
-        let slot0 = page.frames.first { $0.slotIndex == 0 }
-        XCTAssertEqual(slot0?.assetID, hi.assetID)
+    func testMakePagePlacesBestPhotoInLargestSlot() {
+        let photos = [scoredP(0.9, aspect: 1.0), scoredP(0.2, aspect: 1.0), scoredP(0.3, aspect: 1.0)]
+        let page = AutoLayoutPlanner.makePage(from: photos, pageAspect: 1.18)
+        let tmpl = LayoutTemplate.template(for: page.templateID)
+        XCTAssertNotNil(tmpl)
+        let areas = tmpl!.frameRects.map { $0.cgRect.width * $0.cgRect.height }
+        let bestFrame = page.frames.first { $0.assetID == photos[0].assetID }!
+        let bestRect = tmpl!.frameRects[bestFrame.slotIndex].cgRect
+        XCTAssertEqual(bestRect.width * bestRect.height, areas.max()!, accuracy: 1e-9)
     }
 
     func testMakePageEmptyForNoPhotos() {
-        let page = AutoLayoutPlanner.makePage(from: [])
+        let page = AutoLayoutPlanner.makePage(from: [], pageAspect: 1.18)
         XCTAssertEqual(page.photoCount, 0)
+    }
+
+    func testMakePageAppliesSmartCropForFocalPoint() {
+        let photos = [scoredP(0.9, aspect: 0.66, focal: CGPoint(x: 0.5, y: 0.1))]
+        let page = AutoLayoutPlanner.makePage(from: photos, pageAspect: 1.6)
+        XCTAssertNotEqual(page.frames.first!.transform, .identity)
+    }
+
+    func testMakePageProceduralPlacesAllForLargeCount() {
+        let photos = (0..<7).map { _ in scoredP(0.5, aspect: Double.random(in: 0.6...1.6)) }
+        let page = AutoLayoutPlanner.makePage(from: photos, pageAspect: 1.18)
+        XCTAssertEqual(page.frames.count, 7)
+        XCTAssertEqual(page.frames.compactMap { $0.assetID }.count, 7)
     }
 
     private func scene(_ n: Int) -> [ScoredAsset] {
@@ -46,7 +60,7 @@ final class AutoLayoutPlannerTests: XCTestCase {
     func testPlanPreservesCoverAtIndexZero() {
         let cover = Spread.makeCover()
         let spreads = AutoLayoutPlanner.plan(
-            scenes: [scene(2)], coverSpread: cover, options: .default
+            scenes: [scene(2)], coverSpread: cover, options: .default, pageAspect: 1.18
         )
         XCTAssertEqual(spreads.first?.id, cover.id)
         XCTAssertTrue(spreads.first?.isCover ?? false)
@@ -56,7 +70,7 @@ final class AutoLayoutPlannerTests: XCTestCase {
         var opts = AutoLayoutOptions.default
         opts.minInteriorSpreads = 10
         let spreads = AutoLayoutPlanner.plan(
-            scenes: [scene(2)], coverSpread: .makeCover(), options: opts
+            scenes: [scene(2)], coverSpread: .makeCover(), options: opts, pageAspect: 1.18
         )
         XCTAssertGreaterThanOrEqual(spreads.count, 11)
     }
@@ -66,7 +80,7 @@ final class AutoLayoutPlannerTests: XCTestCase {
         opts.maxPhotosPerPage = 4
         opts.minInteriorSpreads = 0
         let spreads = AutoLayoutPlanner.plan(
-            scenes: [scene(2), scene(2)], coverSpread: .makeCover(), options: opts
+            scenes: [scene(2), scene(2)], coverSpread: .makeCover(), options: opts, pageAspect: 1.18
         )
         let interior = spreads.filter { !$0.isCover }
         XCTAssertEqual(interior.count, 2)
@@ -80,7 +94,7 @@ final class AutoLayoutPlannerTests: XCTestCase {
         opts.maxPhotosPerPage = 4
         opts.minInteriorSpreads = 0
         let spreads = AutoLayoutPlanner.plan(
-            scenes: [scene(12)], coverSpread: .makeCover(), options: opts
+            scenes: [scene(12)], coverSpread: .makeCover(), options: opts, pageAspect: 1.18
         )
         let interior = spreads.filter { !$0.isCover }
         // Varied page sizing spreads a 12-photo scene across multiple spreads;
@@ -114,5 +128,16 @@ final class AutoLayoutPlannerTests: XCTestCase {
 
     func testPageSizesEmptyForZero() {
         XCTAssertEqual(AutoLayoutPlanner.pageSizesForScene(photoCount: 0, maxPerPage: 4, seed: 3), [])
+    }
+
+    func testPlanThreadsPageAspectAndPlacesAll() {
+        let scenes = [[scoredP(0.5, aspect: 1.0), scoredP(0.4, aspect: 1.0), scoredP(0.3, aspect: 1.0)]]
+        var opts = AutoLayoutOptions.default; opts.minInteriorSpreads = 0
+        let spreads = AutoLayoutPlanner.plan(scenes: scenes, coverSpread: .makeCover(),
+                                             options: opts, pageAspect: 1.18)
+        let placed = spreads.filter { !$0.isCover }
+            .reduce(0) { $0 + $1.leftPage.frames.compactMap { $0.assetID }.count
+                            + $1.rightPage.frames.compactMap { $0.assetID }.count }
+        XCTAssertEqual(placed, 3)
     }
 }

@@ -30,11 +30,13 @@ final class AutoBuildService {
         let assets = document.project.assets
         let thumbs = document.pendingThumbnailData
         let coverSpread = document.project.spreads.first { $0.isCover } ?? .makeCover()
+        let trim = document.project.spec.trimSize
+        let pageAspect = trim.height > 0 ? Double(trim.width / trim.height) : 1.0
 
         return await Task.detached(priority: .userInitiated) {
             Self.runPipeline(assets: assets, thumbnails: thumbs,
                              coverSpread: coverSpread, options: options,
-                             analyzer: PhotoAnalyzer())
+                             pageAspect: pageAspect, analyzer: PhotoAnalyzer())
         }.value
     }
 
@@ -45,6 +47,7 @@ final class AutoBuildService {
         thumbnails: [String: Data],
         coverSpread: Spread,
         options: AutoLayoutOptions,
+        pageAspect: Double,
         analyzer: PhotoAnalyzer
     ) -> AutoBuildSuggestion {
         struct Analyzed {
@@ -100,10 +103,14 @@ final class AutoBuildService {
 
         // To ScoredAsset → chronological scenes → planned spreads.
         let scored = keepers.map {
-            ScoredAsset(assetID: $0.asset.id, captureDate: $0.asset.captureDate, score: $0.score)
+            ScoredAsset(assetID: $0.asset.id, captureDate: $0.asset.captureDate, score: $0.score,
+                        imageAspect: $0.asset.pixelHeight > 0
+                            ? Double($0.asset.pixelWidth) / Double($0.asset.pixelHeight) : 1.0,
+                        focalPoint: $0.asset.focalPoint)
         }
         let scenes = ChronologicalGrouper.cluster(scored, gapSeconds: options.sceneGapSeconds)
-        let spreads = AutoLayoutPlanner.plan(scenes: scenes, coverSpread: coverSpread, options: options)
+        let spreads = AutoLayoutPlanner.plan(scenes: scenes, coverSpread: coverSpread,
+                                             options: options, pageAspect: pageAspect)
 
         var selected: [UUID] = []
         for spread in spreads where !spread.isCover {
