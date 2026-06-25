@@ -101,14 +101,15 @@ final class AutoBuildService {
             }
         }
 
-        // To ScoredAsset → chronological scenes → planned spreads.
+        // To ScoredAsset → scenes (ordered per sortOrder) → planned spreads.
         let scored = keepers.map {
             ScoredAsset(assetID: $0.asset.id, captureDate: $0.asset.captureDate, score: $0.score,
                         imageAspect: $0.asset.pixelHeight > 0
                             ? Double($0.asset.pixelWidth) / Double($0.asset.pixelHeight) : 1.0,
-                        focalPoint: $0.asset.focalPoint)
+                        focalPoint: $0.asset.focalPoint,
+                        name: $0.asset.originalFileName)
         }
-        let scenes = ChronologicalGrouper.cluster(scored, gapSeconds: options.sceneGapSeconds)
+        let scenes = Self.makeScenes(scored, options: options)
         let spreads = AutoLayoutPlanner.plan(scenes: scenes, coverSpread: coverSpread,
                                              options: options, pageAspect: pageAspect)
 
@@ -120,6 +121,22 @@ final class AutoBuildService {
         }
 
         return AutoBuildSuggestion(plannedSpreads: spreads, selected: selected, dropped: dropped)
+    }
+
+    /// Builds the scene list per the chosen sort order. `.date` groups photos into
+    /// chronological scenes; `.name`/`.quality` produce one flat, sorted scene.
+    nonisolated static func makeScenes(_ scored: [ScoredAsset],
+                                       options: AutoLayoutOptions) -> [[ScoredAsset]] {
+        switch options.sortOrder {
+        case .date:
+            return ChronologicalGrouper.cluster(scored, gapSeconds: options.sceneGapSeconds)
+        case .name:
+            let sorted = scored.sorted { $0.name.localizedStandardCompare($1.name) == .orderedAscending }
+            return sorted.isEmpty ? [] : [sorted]
+        case .quality:
+            let sorted = scored.sorted { $0.score > $1.score }
+            return sorted.isEmpty ? [] : [sorted]
+        }
     }
 
     nonisolated private static func cgImage(from data: Data) -> CGImage? {
