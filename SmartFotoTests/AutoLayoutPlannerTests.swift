@@ -77,7 +77,7 @@ final class AutoLayoutPlannerTests: XCTestCase {
 
     func testPlanKeepsScenesOnSeparateSpreads() {
         var opts = AutoLayoutOptions.default
-        opts.maxPhotosPerPage = 4
+        opts.allowedPageSizes = [1, 2, 3, 4]
         opts.minInteriorSpreads = 0
         let spreads = AutoLayoutPlanner.plan(
             scenes: [scene(2), scene(2)], coverSpread: .makeCover(), options: opts, pageAspect: 1.18
@@ -91,7 +91,7 @@ final class AutoLayoutPlannerTests: XCTestCase {
 
     func testPlanSplitsLargeSceneAcrossSpreads() {
         var opts = AutoLayoutOptions.default
-        opts.maxPhotosPerPage = 4
+        opts.allowedPageSizes = [1, 2, 3, 4]
         opts.minInteriorSpreads = 0
         let spreads = AutoLayoutPlanner.plan(
             scenes: [scene(12)], coverSpread: .makeCover(), options: opts, pageAspect: 1.18

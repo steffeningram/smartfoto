@@ -34,21 +34,37 @@ struct ScoredAsset: Equatable {
     var imageAspect: Double = 1.0
     /// Subject focal point (normalized 0–1, top-left origin) for smart cropping.
     var focalPoint: CGPoint?
+    /// Original file name, used when sorting the book by name.
+    var name: String = ""
 
     init(assetID: UUID, captureDate: Date?, score: Double,
-         imageAspect: Double = 1.0, focalPoint: CGPoint? = nil) {
+         imageAspect: Double = 1.0, focalPoint: CGPoint? = nil, name: String = "") {
         self.assetID = assetID
         self.captureDate = captureDate
         self.score = score
         self.imageAspect = imageAspect
         self.focalPoint = focalPoint
+        self.name = name
     }
+}
+
+/// How the book's photos are ordered (and whether date-scene grouping applies).
+enum BookSortOrder: String, CaseIterable, Equatable {
+    case date    // chronological scene grouping (capture date)
+    case name    // flat order by original file name
+    case quality // flat order by descending quality score
 }
 
 /// Tunables for the auto-build pipeline.
 struct AutoLayoutOptions: Equatable {
-    /// Maximum photos placed on a single page (each spread has two pages).
-    var maxPhotosPerPage: Int = 4
+    /// Allowed photo counts per page; the planner mixes sizes from this set.
+    /// Sorted/deduped non-empty in practice; default mirrors the prior 1–4 behavior.
+    var allowedPageSizes: [Int] = [1, 2, 3, 4]
+    /// Desired total interior page count; the planner adapts density to approximate
+    /// it (page count is the goal). `nil` keeps the legacy varied-per-scene behavior.
+    var targetPageCount: Int? = nil
+    /// Overall book ordering.
+    var sortOrder: BookSortOrder = .date
     /// Minimum interior spreads to keep (Blurb requires ≥20 interior pages).
     var minInteriorSpreads: Int = 10
     /// Photos scoring below this are dropped as low quality.
@@ -59,6 +75,9 @@ struct AutoLayoutOptions: Equatable {
     /// Calibrated for the Euclidean (L2) distance between Vision's L2-normalized
     /// image feature prints; revisit if the feature-print format changes.
     var duplicateDistanceThreshold: Float = 0.35
+
+    /// Largest allowed page size; never below 1. Derived from `allowedPageSizes`.
+    var maxPhotosPerPage: Int { allowedPageSizes.max() ?? 1 }
 
     static let `default` = AutoLayoutOptions()
 }
