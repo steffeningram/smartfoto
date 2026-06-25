@@ -336,7 +336,11 @@ Append to `SmartFotoTests/AutoLayoutPlannerTests.swift` (before the final brace)
         }
         var opts = AutoLayoutOptions.default
         opts.allowedPageSizes = [1, 2, 3, 4]
-        opts.targetPageCount = 8
+        // 40 photos at avg 2.5/page → 16 pages is exactly feasible (each scene of
+        // 20 → 8 pages). Target must be reachable without dropping photos, since
+        // no-drop dominates the page-count goal (40 photos / max size 4 needs ≥10
+        // pages, so a target below 10 could never be honored).
+        opts.targetPageCount = 16
         opts.minInteriorSpreads = 1
         let scenes = [scene(20, day: 0), scene(20, day: 1)] // 40 photos
         let spreads = AutoLayoutPlanner.plan(scenes: scenes, coverSpread: .makeCover(),
@@ -344,7 +348,7 @@ Append to `SmartFotoTests/AutoLayoutPlannerTests.swift` (before the final brace)
         // Count interior pages that actually hold photos.
         let photoPages = spreads.filter { !$0.isCover }.flatMap { [$0.leftPage, $0.rightPage] }
             .filter { $0.frames.contains { $0.assetID != nil } }
-        XCTAssertEqual(photoPages.count, 8, "target page count should be honored (±0 here)")
+        XCTAssertEqual(photoPages.count, 16, "feasible target page count should be honored")
         // Every photo placed (no drops).
         let placed = photoPages.flatMap { $0.frames.compactMap { $0.assetID } }.count
         XCTAssertEqual(placed, 40)
