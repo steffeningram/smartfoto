@@ -71,7 +71,8 @@ struct ProjectWindow: View {
 
     // MARK: - Auto Build state
 
-    /// True while the on-device auto-build pipeline is analyzing photos.
+    /// True while the on-device auto-build pipeline is composing the book
+    /// (reusing analysis persisted at import; no re-analysis).
     @State private var isAutoBuilding: Bool = false
 
     /// The reviewable suggestion produced by the last auto-build run.
