@@ -173,19 +173,34 @@ enum AutoLayoutPlanner {
     ) -> [Spread] {
         var interior: [Spread] = []
 
-        for (sceneIndex, scene) in scenes.enumerated() where !scene.isEmpty {
+        let nonEmpty = scenes.filter { !$0.isEmpty }
+        let totalPhotos = nonEmpty.reduce(0) { $0 + $1.count }
+
+        for (sceneIndex, scene) in nonEmpty.enumerated() {
             let ranked = scene.sorted { $0.score > $1.score }
-            let pageSizes = pageSizesForScene(photoCount: ranked.count,
+
+            let pageSizes: [Int]
+            if let target = options.targetPageCount, totalPhotos > 0 {
+                // Allocate this scene a share of the target proportional to its size.
+                let share = Double(target) * Double(ranked.count) / Double(totalPhotos)
+                let scenePages = max(1, Int(share.rounded()))
+                pageSizes = distribute(photoCount: ranked.count,
+                                       pageCount: scenePages,
+                                       allowedSizes: options.allowedPageSizes)
+            } else {
+                pageSizes = pageSizesForScene(photoCount: ranked.count,
                                               maxPerPage: options.maxPhotosPerPage,
                                               seed: sceneIndex)
+            }
 
             // Slice the ranked scene into per-page chunks.
             var cursor = 0
             var pages: [Page] = []
             for size in pageSizes {
-                let chunk = Array(ranked[cursor..<(cursor + size)])
-                pages.append(makePage(from: chunk, pageAspect: pageAspect))
-                cursor += size
+                let end = min(cursor + size, ranked.count)
+                let chunk = Array(ranked[cursor..<end])
+                if !chunk.isEmpty { pages.append(makePage(from: chunk, pageAspect: pageAspect)) }
+                cursor = end
             }
 
             // Pair pages into spreads (left, right); odd final page → blank right.
