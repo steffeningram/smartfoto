@@ -62,4 +62,13 @@ enum DuplicateGrouper {
         dropped.sort { $0.index < $1.index }
         return Result(kept: kept, dropped: dropped)
     }
+
+    /// Convenience for live UI previews: the number of photos that would remain
+    /// after de-duplication at `threshold`. Same result as `dedupe(...).kept.count`.
+    static func keptCount(count: Int,
+                          score: (Int) -> Double,
+                          distance: (Int, Int) -> Float,
+                          threshold: Float) -> Int {
+        dedupe(count: count, score: score, distance: distance, threshold: threshold).kept.count
+    }
 }
