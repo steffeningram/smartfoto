@@ -56,6 +56,10 @@ final class AutoBuildService {
             let featurePrint: [Float]?
         }
         var analyzed: [Analyzed] = []
+        // INVARIANT: consume analysis persisted at import (qualityScore /
+        // featurePrint / focalPoint). Only fall back to analyzer.analyze for
+        // assets missing it (legacy projects); never re-analyze already-analyzed
+        // photos — Auto Build must not be a second per-photo Vision pass.
         for asset in assets {
             // Prefer the score + feature print persisted at import time. If
             // absent (e.g. an older project), analyse the thumbnail now. If

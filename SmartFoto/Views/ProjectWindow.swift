@@ -77,6 +77,9 @@ struct ProjectWindow: View {
     /// The reviewable suggestion produced by the last auto-build run.
     @State private var autoBuildSuggestion: AutoBuildSuggestion?
 
+    /// True while the Auto Build settings sheet is shown.
+    @State private var showAutoBuildSettings: Bool = false
+
     // MARK: - Init
 
     init(document: Binding<SmartFotoDocument>) {
@@ -113,7 +116,7 @@ struct ProjectWindow: View {
         .toolbar {
             ToolbarItem(placement: .primaryAction) {
                 Button {
-                    runAutoBuild()
+                    showAutoBuildSettings = true
                 } label: {
                     Label("Auto Build", systemImage: "sparkles")
                 }
@@ -155,6 +158,16 @@ struct ProjectWindow: View {
             ExportProgressView(completed: exportCompleted, total: exportTotal)
                 .interactiveDismissDisabled(true)
         }
+        .sheet(isPresented: $showAutoBuildSettings) {
+            AutoBuildSettingsView(
+                assets: document.project.assets,
+                onBuild: { options in
+                    showAutoBuildSettings = false
+                    runAutoBuild(options: options)
+                },
+                onCancel: { showAutoBuildSettings = false }
+            )
+        }
         .sheet(isPresented: Binding(
             get: { autoBuildSuggestion != nil },
             set: { if !$0 { autoBuildSuggestion = nil } }
@@ -170,7 +183,7 @@ struct ProjectWindow: View {
         }
         .overlay {
             if isAutoBuilding {
-                ProgressView("Analyzing photos…")
+                ProgressView("Composing your book…")
                     .padding(24)
                     .background(.regularMaterial, in: RoundedRectangle(cornerRadius: 12))
             }
@@ -475,12 +488,13 @@ struct ProjectWindow: View {
 
     // MARK: - Auto Build
 
-    /// Kicks off the on-device auto-build pipeline and shows the review sheet.
-    private func runAutoBuild() {
+    /// Kicks off the on-device auto-build pipeline with the chosen settings and
+    /// shows the review sheet. Reuses analysis persisted at import — no re-analysis.
+    private func runAutoBuild(options: AutoLayoutOptions) {
         isAutoBuilding = true
         let service = AutoBuildService()
         Task {
-            let suggestion = await service.buildSuggestion(for: document)
+            let suggestion = await service.buildSuggestion(for: document, options: options)
             autoBuildSuggestion = suggestion
             isAutoBuilding = false
         }
