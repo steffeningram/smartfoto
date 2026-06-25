@@ -81,8 +81,8 @@ struct AutoBuildSettingsView: View {
         .padding(24)
         .frame(width: 460)
         .onAppear {
-            targetPages = Double(AutoLayoutPlanner.suggestedPageCount(
-                photoCount: assets.count, allowedSizes: sortedAllowed))
+            targetPages = Double(min(200, max(20, AutoLayoutPlanner.suggestedPageCount(
+                photoCount: assets.count, allowedSizes: sortedAllowed))))
             recomputeKept()
         }
         .onChange(of: duplicateThreshold) { _, _ in recomputeKept() }
@@ -104,7 +104,7 @@ struct AutoBuildSettingsView: View {
         let scores = assets.map { $0.qualityScore ?? 0.5 }
         let count = assets.count
         let threshold = Float(duplicateThreshold)
-        previewTask = Task {
+        previewTask = Task.detached(priority: .userInitiated) {
             try? await Task.sleep(nanoseconds: 120_000_000) // 120ms debounce
             if Task.isCancelled { return }
             let kept = DuplicateGrouper.keptCount(
