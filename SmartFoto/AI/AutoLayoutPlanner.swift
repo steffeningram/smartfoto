@@ -118,6 +118,49 @@ enum AutoLayoutPlanner {
         return page
     }
 
+    /// Splits `photoCount` photos into page sizes drawn from `allowedSizes`,
+    /// aiming for ~`pageCount` pages. Sizes ALWAYS sum to `photoCount` (no
+    /// photo dropped); page count is a goal but the no-drop invariant wins.
+    /// If a trailing remainder is smaller than the smallest allowed size (only
+    /// possible when 1 is not allowed), it becomes its own final page.
+    static func distribute(photoCount: Int, pageCount: Int, allowedSizes: [Int]) -> [Int] {
+        guard photoCount > 0 else { return [] }
+        let sizes = Array(Set(allowedSizes.filter { $0 >= 1 })).sorted()
+        guard !sizes.isEmpty else { return Array(repeating: 1, count: photoCount) }
+
+        var result: [Int] = []
+        var remaining = photoCount
+        var pagesLeft = max(1, pageCount)
+        while remaining > 0 {
+            let ideal = max(1, (remaining + pagesLeft - 1) / pagesLeft)
+            // Pick the largest allowed size that is <= ideal; fall back to smallest.
+            let chosen: Int
+            if let c = sizes.last(where: { $0 <= ideal }) {
+                // If remaining < c we might overshoot; clamp to remaining only when
+                // the smallest size also exceeds remaining (remainder case).
+                chosen = min(c, remaining)
+            } else {
+                // No allowed size fits ideal — use smallest (remainder becomes its own page).
+                chosen = min(sizes[0], remaining)
+            }
+            result.append(chosen)
+            remaining -= chosen
+            pagesLeft = max(1, pagesLeft - 1)
+        }
+        return result
+    }
+
+    /// Returns a reasonable target page count for `photoCount` photos given
+    /// `allowedSizes` (used to seed the settings slider). Uses the average
+    /// allowed size, floored so short albums still meet a sensible minimum.
+    static func suggestedPageCount(photoCount: Int, allowedSizes: [Int]) -> Int {
+        guard photoCount > 0 else { return 1 }
+        let sizes = allowedSizes.filter { $0 >= 1 }
+        let avg = sizes.isEmpty ? 1.0 : Double(sizes.reduce(0, +)) / Double(sizes.count)
+        let byAverage = Int((Double(photoCount) / max(1.0, avg)).rounded(.up))
+        return max(10, byAverage)
+    }
+
     /// Generates the full spread list for a book: one or more interior spreads
     /// per scene (scenes never share a spread), with the existing `coverSpread`
     /// preserved at index 0. Pads with blank spreads up to
@@ -130,19 +173,34 @@ enum AutoLayoutPlanner {
     ) -> [Spread] {
         var interior: [Spread] = []
 
-        for (sceneIndex, scene) in scenes.enumerated() where !scene.isEmpty {
+        let nonEmpty = scenes.filter { !$0.isEmpty }
+        let totalPhotos = nonEmpty.reduce(0) { $0 + $1.count }
+
+        for (sceneIndex, scene) in nonEmpty.enumerated() {
             let ranked = scene.sorted { $0.score > $1.score }
-            let pageSizes = pageSizesForScene(photoCount: ranked.count,
+
+            let pageSizes: [Int]
+            if let target = options.targetPageCount, totalPhotos > 0 {
+                // Allocate this scene a share of the target proportional to its size.
+                let share = Double(target) * Double(ranked.count) / Double(totalPhotos)
+                let scenePages = max(1, Int(share.rounded()))
+                pageSizes = distribute(photoCount: ranked.count,
+                                       pageCount: scenePages,
+                                       allowedSizes: options.allowedPageSizes)
+            } else {
+                pageSizes = pageSizesForScene(photoCount: ranked.count,
                                               maxPerPage: options.maxPhotosPerPage,
                                               seed: sceneIndex)
+            }
 
             // Slice the ranked scene into per-page chunks.
             var cursor = 0
             var pages: [Page] = []
             for size in pageSizes {
-                let chunk = Array(ranked[cursor..<(cursor + size)])
-                pages.append(makePage(from: chunk, pageAspect: pageAspect))
-                cursor += size
+                let end = min(cursor + size, ranked.count)
+                let chunk = Array(ranked[cursor..<end])
+                if !chunk.isEmpty { pages.append(makePage(from: chunk, pageAspect: pageAspect)) }
+                cursor = end
             }
 
             // Pair pages into spreads (left, right); odd final page → blank right.
