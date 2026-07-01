@@ -83,11 +83,11 @@ extension DocumentEditorTests {
 
     func test_interaction_collapsesManyMutationsToOneUndoStep() {
         let (editor, read) = makeEditor(projectWithSpreads(1))
-        editor.beginInteraction()
+        editor.beginInteraction("Zoom Photo")
         for i in 0..<5 {
             var p = read(); p.title = "step\(i)"; editor.setForTest(p)
         }
-        editor.endInteraction("Zoom Photo")
+        editor.endInteraction()
 
         XCTAssertTrue(editor.canUndo)
         XCTAssertEqual(editor.undoActionName, "Zoom Photo")
@@ -98,8 +98,8 @@ extension DocumentEditorTests {
 
     func test_interaction_withNoChange_recordsNothing() {
         let (editor, _) = makeEditor(projectWithSpreads(1))
-        editor.beginInteraction()
-        editor.endInteraction("Zoom Photo")          // no mutation between begin/end
+        editor.beginInteraction("Zoom Photo")
+        editor.endInteraction()          // no mutation between begin/end
         XCTAssertFalse(editor.canUndo)
     }
 
@@ -108,9 +108,24 @@ extension DocumentEditorTests {
         editor.perform("A") { var p = read(); p.title = "A"; editor.setForTest(p) }
         editor.undo()
         XCTAssertTrue(editor.canRedo)
-        editor.beginInteraction()
+        editor.beginInteraction("Move Photo")
         var p = read(); p.title = "B"; editor.setForTest(p)
-        editor.endInteraction("Move Photo")
+        editor.endInteraction()
         XCTAssertFalse(editor.canRedo)
+    }
+
+    func test_performDuringOpenInteraction_flushesInteractionAsSeparateStep() {
+        let (editor, read) = makeEditor(projectWithSpreads(1))
+        editor.beginInteraction("Zoom Photo")
+        var p = read(); p.title = "zoomed"; editor.setForTest(p)   // interaction changed the project
+        // A discrete edit fires before the interaction was ended:
+        editor.perform("Reset Crop") { var q = read(); q.title = "reset"; editor.setForTest(q) }
+        // The interaction must have been committed as its OWN step, then the perform step.
+        XCTAssertEqual(editor.undoActionName, "Reset Crop")
+        editor.undo()
+        XCTAssertEqual(read().title, "zoomed")            // reset rolled back to the zoomed state
+        XCTAssertEqual(editor.undoActionName, "Zoom Photo")
+        editor.undo()
+        XCTAssertEqual(read().title, "T")                 // zoom rolled back to the original
     }
 }

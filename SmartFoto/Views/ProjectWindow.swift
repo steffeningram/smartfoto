@@ -466,14 +466,14 @@ struct ProjectWindow: View {
     /// that ends the interaction after the wheel goes idle.
     private func applyScrollZoom(_ delta: CGFloat) {
         guard let scaleBinding = selectedFrameScaleBinding else { return }
-        editor.beginInteraction()
+        editor.beginInteraction("Zoom Photo")
         let range = SelectedPhotoInspector.defaultZoomRange
         let factor = 1.0 + Double(delta) * 0.01
         let proposed = scaleBinding.wrappedValue * factor
         scaleBinding.wrappedValue = min(max(proposed, range.lowerBound), range.upperBound)
 
         scrollZoomEndWork?.cancel()
-        let work = DispatchWorkItem { editor.endInteraction("Zoom Photo") }
+        let work = DispatchWorkItem { editor.endInteraction() }
         scrollZoomEndWork = work
         DispatchQueue.main.asyncAfter(deadline: .now() + 0.4, execute: work)
     }

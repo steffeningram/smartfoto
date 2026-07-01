@@ -142,6 +142,12 @@ struct BookSetupInspector: View {
 
     /// If the current cover/paper type is not supported by the newly selected
     /// size, reset them to the first available option.
+    ///
+    /// NOTE: this mutates cover/paper OUTSIDE any `perform` call. It only folds
+    /// into the size-change undo step because `DocumentEditor.perform` snapshots
+    /// `before` prior to running `mutate` (this runs synchronously from the
+    /// `onChange` triggered by that same mutation) — don't reorder perform's
+    /// snapshot timing without revisiting this coupling.
     private func coerceCoverAndPaperTypes() {
         if !supportedCoverTypes.contains(spec.coverType) {
             document.project.spec.coverType = supportedCoverTypes.first ?? .softcover

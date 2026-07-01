@@ -38,44 +38,52 @@ final class DocumentEditor: ObservableObject {
     /// Runs a discrete edit: snapshots the project first, runs `mutate` (which
     /// writes the new project via the bound setter), then records the undo step.
     func perform(_ name: String, _ mutate: () -> Void) {
+        flushInteraction()
         guard let get else { mutate(); return }
         let before = get()
         mutate()
+        guard Self.layoutChanged(before, get()) else { return }   // skip no-op edits
         push(before, name: name)
         redoStack.removeAll()
     }
 
-    private var interactionBefore: BookProject?
-
-    /// Begins a coalesced interaction (e.g. a pan/zoom gesture). Captures the
-    /// project once; intermediate mutations are applied live via the binding.
-    func beginInteraction() {
-        guard let get else { return }
-        // Ignore a nested begin (keep the earliest snapshot).
-        if interactionBefore == nil { interactionBefore = get() }
-    }
-
-    /// Ends a coalesced interaction, recording a single undo step iff the project
-    /// actually changed since `beginInteraction`.
-    func endInteraction(_ name: String) {
-        guard let get, let before = interactionBefore else { return }
-        interactionBefore = nil
-        if Self.layoutChanged(before, get()) {
-            push(before, name: name)
-            redoStack.removeAll()
-        }
-    }
-
     func undo() {
+        flushInteraction()
         guard let get, let set, let step = undoStack.popLast() else { return }
         redoStack.append(Snapshot(project: get(), name: step.name))
         set(restoreLayout(step.project, into: get()))
     }
 
     func redo() {
+        flushInteraction()
         guard let get, let set, let step = redoStack.popLast() else { return }
         undoStack.append(Snapshot(project: get(), name: step.name))
         set(restoreLayout(step.project, into: get()))
+    }
+
+    private var interactionBefore: BookProject?
+    private var interactionName: String = ""
+
+    /// Begins a coalesced interaction (pan/zoom). The action name is captured now
+    /// so perform/undo/redo can flush a still-open interaction as its own step.
+    func beginInteraction(_ name: String) {
+        guard let get else { return }
+        // Ignore a nested begin (keep the earliest snapshot).
+        if interactionBefore == nil { interactionBefore = get(); interactionName = name }
+    }
+
+    /// Ends the current coalesced interaction, recording one step iff changed.
+    func endInteraction() { flushInteraction() }
+
+    /// Commits any open interaction as a single step (no-op if none / unchanged).
+    private func flushInteraction() {
+        guard let get, let before = interactionBefore else { return }
+        interactionBefore = nil
+        let name = interactionName
+        interactionName = ""
+        guard Self.layoutChanged(before, get()) else { return }
+        push(before, name: name)
+        redoStack.removeAll()
     }
 
     // MARK: - Private
@@ -88,6 +96,7 @@ final class DocumentEditor: ObservableObject {
     /// Layout equality via Codable encoding (BookProject is not Equatable).
     private static func layoutChanged(_ a: BookProject, _ b: BookProject) -> Bool {
         let enc = JSONEncoder()
+        enc.outputFormatting = .sortedKeys
         return (try? enc.encode(a)) != (try? enc.encode(b))
     }
 
