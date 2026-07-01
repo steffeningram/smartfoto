@@ -44,6 +44,8 @@ struct SpreadCanvasView: View {
     /// Whether to show the bleed/safe-margin guide overlay.
     @State var showGuides: Bool = false
 
+    @EnvironmentObject private var editor: DocumentEditor
+
     // MARK: - Constants
 
     /// Gap between the two pages in display points.
@@ -128,13 +130,15 @@ struct SpreadCanvasView: View {
     private func assign(_ id: UUID, toFrameIndex frameIndex: Int, isLeft: Bool) {
         guard spreadIndex < document.project.spreads.count,
               document.project.assets.contains(where: { $0.id == id }) else { return }
-        let binding = frameBinding(spreadSide: isLeft ? .left : .right, frameIndex: frameIndex)
-        var frame = binding.wrappedValue
-        frame.assetID = id
-        let page = isLeft ? spread.leftPage : spread.rightPage
-        let slotRect = page.normalizedSlotRect(frame.slotIndex) ?? CGRect(x: 0, y: 0, width: 1, height: 1)
-        frame.transform = smartTransform(assetID: id, slotRect: slotRect)
-        binding.wrappedValue = frame
+        editor.perform("Place Photo") {
+            let binding = frameBinding(spreadSide: isLeft ? .left : .right, frameIndex: frameIndex)
+            var frame = binding.wrappedValue
+            frame.assetID = id
+            let page = isLeft ? spread.leftPage : spread.rightPage
+            let slotRect = page.normalizedSlotRect(frame.slotIndex) ?? CGRect(x: 0, y: 0, width: 1, height: 1)
+            frame.transform = smartTransform(assetID: id, slotRect: slotRect)
+            binding.wrappedValue = frame
+        }
     }
 
     /// Page aspect (width / height) for the current book trim.
@@ -161,38 +165,40 @@ struct SpreadCanvasView: View {
     /// the new cell's size, so rearranging crops rather than re-fits.
     private func autoArrange(adding ids: [UUID], isLeft: Bool) {
         guard spreadIndex < document.project.spreads.count else { return }
-        var page = isLeft ? spread.leftPage : spread.rightPage
+        editor.perform("Arrange Photos") {
+            var page = isLeft ? spread.leftPage : spread.rightPage
 
-        // Existing (asset, crop) pairs in slot order, then the new photos.
-        var placed: [(id: UUID, transform: PhotoTransform)] = page.frames
-            .compactMap { f in f.assetID.map { (id: $0, transform: f.transform) } }
-        let existing = Set(placed.map { $0.id })
-        let newIDs = Set(ids).subtracting(existing)
-        for id in ids where !existing.contains(id) {
-            placed.append((id: id, transform: .identity))
-        }
-        guard !placed.isEmpty else { return }
-
-        let count = max(1, min(placed.count, 16))
-        let template = LayoutTemplate.template(forPhotoCount: count)
-        var frames = template.reflowedFrames(from: [])
-        for (i, item) in placed.prefix(frames.count).enumerated() {
-            frames[i].assetID = item.id
-            if newIDs.contains(item.id) {
-                // Newly added photos get a focal-point-aware crop; existing photos
-                // keep the crop the user already set.
-                let rect = template.frameRects[safe: frames[i].slotIndex]?.cgRect
-                    ?? CGRect(x: 0, y: 0, width: 1, height: 1)
-                frames[i].transform = smartTransform(assetID: item.id, slotRect: rect)
-            } else {
-                frames[i].transform = item.transform
+            // Existing (asset, crop) pairs in slot order, then the new photos.
+            var placed: [(id: UUID, transform: PhotoTransform)] = page.frames
+                .compactMap { f in f.assetID.map { (id: $0, transform: f.transform) } }
+            let existing = Set(placed.map { $0.id })
+            let newIDs = Set(ids).subtracting(existing)
+            for id in ids where !existing.contains(id) {
+                placed.append((id: id, transform: .identity))
             }
-        }
-        page.templateID = template.id
-        page.frames = frames
+            guard !placed.isEmpty else { return }
 
-        if isLeft { document.project.spreads[spreadIndex].leftPage = page }
-        else      { document.project.spreads[spreadIndex].rightPage = page }
+            let count = max(1, min(placed.count, 16))
+            let template = LayoutTemplate.template(forPhotoCount: count)
+            var frames = template.reflowedFrames(from: [])
+            for (i, item) in placed.prefix(frames.count).enumerated() {
+                frames[i].assetID = item.id
+                if newIDs.contains(item.id) {
+                    // Newly added photos get a focal-point-aware crop; existing photos
+                    // keep the crop the user already set.
+                    let rect = template.frameRects[safe: frames[i].slotIndex]?.cgRect
+                        ?? CGRect(x: 0, y: 0, width: 1, height: 1)
+                    frames[i].transform = smartTransform(assetID: item.id, slotRect: rect)
+                } else {
+                    frames[i].transform = item.transform
+                }
+            }
+            page.templateID = template.id
+            page.frames = frames
+
+            if isLeft { document.project.spreads[spreadIndex].leftPage = page }
+            else      { document.project.spreads[spreadIndex].rightPage = page }
+        }
     }
 
     // MARK: - Unified Drop Routing (tray fill/arrange · frame move/swap)
@@ -248,20 +254,22 @@ struct SpreadCanvasView: View {
               spreadIndex < document.project.spreads.count else { return }
         if fromSide == toSide && fromIndex == toIndex { return }
 
-        let srcBinding = frameBinding(spreadSide: spreadSide(fromSide), frameIndex: fromIndex)
-        let dstBinding = frameBinding(spreadSide: spreadSide(toSide),  frameIndex: toIndex)
-        var src = srcBinding.wrappedValue
-        var dst = dstBinding.wrappedValue
+        editor.perform("Move Photo") {
+            let srcBinding = frameBinding(spreadSide: spreadSide(fromSide), frameIndex: fromIndex)
+            let dstBinding = frameBinding(spreadSide: spreadSide(toSide),  frameIndex: toIndex)
+            var src = srcBinding.wrappedValue
+            var dst = dstBinding.wrappedValue
 
-        let movedAsset = src.assetID
-        let movedTransform = src.transform
-        src.assetID = dst.assetID
-        src.transform = dst.assetID == nil ? .identity : dst.transform
-        dst.assetID = movedAsset
-        dst.transform = movedTransform
+            let movedAsset = src.assetID
+            let movedTransform = src.transform
+            src.assetID = dst.assetID
+            src.transform = dst.assetID == nil ? .identity : dst.transform
+            dst.assetID = movedAsset
+            dst.transform = movedTransform
 
-        srcBinding.wrappedValue = src
-        dstBinding.wrappedValue = dst
+            srcBinding.wrappedValue = src
+            dstBinding.wrappedValue = dst
+        }
     }
 
     private func spreadSide(_ side: PageSide) -> SpreadSide {

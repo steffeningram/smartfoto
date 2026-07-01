@@ -12,6 +12,8 @@ struct PhotoTrayView: View {
 
     @Binding var document: SmartFotoDocument
 
+    @EnvironmentObject private var editor: DocumentEditor
+
     @State private var isImporting = false
     /// Photos the user has selected (click to toggle). Dragging any selected photo
     /// drags the whole selection, so several can be dropped onto a page at once.
@@ -170,15 +172,17 @@ struct PhotoTrayView: View {
               case let .frame(spreadIndex, side, frameIndex) = item.source,
               spreadIndex < document.project.spreads.count else { return false }
 
-        switch side {
-        case .left:
-            guard frameIndex < document.project.spreads[spreadIndex].leftPage.frames.count else { return false }
-            document.project.spreads[spreadIndex].leftPage.frames[frameIndex].assetID = nil
-            document.project.spreads[spreadIndex].leftPage.frames[frameIndex].transform = .identity
-        case .right:
-            guard frameIndex < document.project.spreads[spreadIndex].rightPage.frames.count else { return false }
-            document.project.spreads[spreadIndex].rightPage.frames[frameIndex].assetID = nil
-            document.project.spreads[spreadIndex].rightPage.frames[frameIndex].transform = .identity
+        editor.perform("Remove Photo") {
+            switch side {
+            case .left:
+                guard frameIndex < document.project.spreads[spreadIndex].leftPage.frames.count else { return }
+                document.project.spreads[spreadIndex].leftPage.frames[frameIndex].assetID = nil
+                document.project.spreads[spreadIndex].leftPage.frames[frameIndex].transform = .identity
+            case .right:
+                guard frameIndex < document.project.spreads[spreadIndex].rightPage.frames.count else { return }
+                document.project.spreads[spreadIndex].rightPage.frames[frameIndex].assetID = nil
+                document.project.spreads[spreadIndex].rightPage.frames[frameIndex].transform = .identity
+            }
         }
         return true
     }
