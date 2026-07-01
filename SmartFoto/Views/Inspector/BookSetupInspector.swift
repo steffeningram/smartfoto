@@ -10,6 +10,8 @@ struct BookSetupInspector: View {
 
     @Binding var document: SmartFotoDocument
 
+    @EnvironmentObject private var editor: DocumentEditor
+
     // MARK: - Computed helpers
 
     private var spec: BookSpec { document.project.spec }
@@ -35,13 +37,36 @@ struct BookSetupInspector: View {
     }
     private var pageCountIsValid: Bool { spec.isValidPageCount(interiorPageCount) }
 
+    // MARK: - Undoable bindings
+
+    private var sizeBinding: Binding<String> {
+        Binding(
+            get: { document.project.spec.blurbSizeID },
+            set: { newID in editor.perform("Change Book Setup") { document.project.spec.blurbSizeID = newID } }
+        )
+    }
+
+    private var coverBinding: Binding<CoverType> {
+        Binding(
+            get: { document.project.spec.coverType },
+            set: { newValue in editor.perform("Change Book Setup") { document.project.spec.coverType = newValue } }
+        )
+    }
+
+    private var paperBinding: Binding<PaperType> {
+        Binding(
+            get: { document.project.spec.paperType },
+            set: { newValue in editor.perform("Change Book Setup") { document.project.spec.paperType = newValue } }
+        )
+    }
+
     // MARK: - Body
 
     var body: some View {
         Form {
             // ----- Book Setup -----
             Section("Book Setup") {
-                Picker("Size", selection: $document.project.spec.blurbSizeID) {
+                Picker("Size", selection: sizeBinding) {
                     ForEach(availableSizes) { size in
                         Text(size.displayName).tag(size.id)
                     }
@@ -50,13 +75,13 @@ struct BookSetupInspector: View {
                     coerceCoverAndPaperTypes()
                 }
 
-                Picker("Cover", selection: $document.project.spec.coverType) {
+                Picker("Cover", selection: coverBinding) {
                     ForEach(supportedCoverTypes) { cover in
                         Text(cover.displayName).tag(cover)
                     }
                 }
 
-                Picker("Paper", selection: $document.project.spec.paperType) {
+                Picker("Paper", selection: paperBinding) {
                     ForEach(supportedPaperTypes) { paper in
                         Text(paper.displayName).tag(paper)
                     }

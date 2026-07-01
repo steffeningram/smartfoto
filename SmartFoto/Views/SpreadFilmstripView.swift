@@ -18,6 +18,8 @@ struct SpreadFilmstripView: View {
     /// the canvas and inspector.
     @Binding var selectedSpreadIndex: Int?
 
+    @EnvironmentObject private var editor: DocumentEditor
+
     // MARK: - Computed
 
     private var spreads: [Spread] { document.project.spreads }
@@ -164,21 +166,24 @@ struct SpreadFilmstripView: View {
     // MARK: - Actions
 
     private func addSpread() {
-        let spread = Spread.makeBlank()
-        document.project.spreads.append(spread)
+        editor.perform("Add Spread") {
+            document.project.spreads.append(Spread.makeBlank())
+        }
         selectedSpreadIndex = document.project.spreads.count - 1
     }
 
     private func duplicateSelectedSpread() {
         guard let idx = selectedSpreadIndex, idx < spreads.count else { return }
-        let original = spreads[idx]
-        let copy = Spread(
-            id: UUID(),
-            isCover: false,
-            leftPage: original.leftPage,
-            rightPage: original.rightPage
-        )
-        document.project.spreads.insert(copy, at: idx + 1)
+        editor.perform("Duplicate Spread") {
+            let original = spreads[idx]
+            let copy = Spread(
+                id: UUID(),
+                isCover: false,
+                leftPage: original.leftPage,
+                rightPage: original.rightPage
+            )
+            document.project.spreads.insert(copy, at: idx + 1)
+        }
         selectedSpreadIndex = idx + 1
     }
 
@@ -189,7 +194,9 @@ struct SpreadFilmstripView: View {
             !document.project.spreads[idx].isCover
         else { return }
 
-        document.project.spreads.remove(at: idx)
+        editor.perform("Delete Spread") {
+            document.project.spreads.remove(at: idx)
+        }
         if idx > 0 {
             selectedSpreadIndex = idx - 1
         } else if !document.project.spreads.isEmpty {

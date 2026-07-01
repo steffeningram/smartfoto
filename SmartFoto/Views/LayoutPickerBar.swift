@@ -20,6 +20,8 @@ struct LayoutPickerBar: View {
     /// Which page within the spread layout changes target.
     @Binding var activeSide: PageSide
 
+    @EnvironmentObject private var editor: DocumentEditor
+
     // MARK: - Fixed height
 
     /// A horizontal ScrollView is greedy on the vertical axis; pin the strip so it
@@ -126,9 +128,11 @@ struct LayoutPickerBar: View {
 
     private func apply(_ template: LayoutTemplate) {
         guard spreadIndex < document.project.spreads.count else { return }
-        switch activeSide {
-        case .left:  document.project.spreads[spreadIndex].leftPage.applyTemplate(template)
-        case .right: document.project.spreads[spreadIndex].rightPage.applyTemplate(template)
+        editor.perform("Change Layout") {
+            switch activeSide {
+            case .left:  document.project.spreads[spreadIndex].leftPage.applyTemplate(template)
+            case .right: document.project.spreads[spreadIndex].rightPage.applyTemplate(template)
+            }
         }
     }
 

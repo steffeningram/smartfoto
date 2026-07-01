@@ -310,17 +310,19 @@ struct ProjectWindow: View {
     /// fit its current photo count (so no photo is dropped). Crops are preserved.
     private func cycleTemplate(by step: Int) {
         guard let idx = selectedSpreadIndex, idx < spreads.count else { return }
-        let page = selectedPageSide == .left
-            ? document.project.spreads[idx].leftPage
-            : document.project.spreads[idx].rightPage
-        let template = LayoutTemplate.cycle(
-            fromID: page.templateID,
-            photoCount: page.photoCount,
-            by: step
-        )
-        switch selectedPageSide {
-        case .left:  document.project.spreads[idx].leftPage.applyTemplate(template)
-        case .right: document.project.spreads[idx].rightPage.applyTemplate(template)
+        editor.perform("Change Layout") {
+            let page = selectedPageSide == .left
+                ? document.project.spreads[idx].leftPage
+                : document.project.spreads[idx].rightPage
+            let template = LayoutTemplate.cycle(
+                fromID: page.templateID,
+                photoCount: page.photoCount,
+                by: step
+            )
+            switch selectedPageSide {
+            case .left:  document.project.spreads[idx].leftPage.applyTemplate(template)
+            case .right: document.project.spreads[idx].rightPage.applyTemplate(template)
+            }
         }
     }
 
@@ -524,7 +526,9 @@ struct ProjectWindow: View {
     /// Replaces the document's spreads with the planned ones (cover preserved by
     /// the planner) and dismisses the review sheet.
     private func applyAutoBuild(_ suggestion: AutoBuildSuggestion) {
-        document.project.spreads = suggestion.plannedSpreads
+        editor.perform("Auto Build") {
+            document.project.spreads = suggestion.plannedSpreads
+        }
         autoBuildSuggestion = nil
     }
 
