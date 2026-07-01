@@ -42,6 +42,9 @@ struct ProjectWindow: View {
     /// switching via `.onKeyPress`).
     @FocusState private var canvasFocused: Bool
 
+    /// Owns the undo/redo history for this window.
+    @StateObject private var editor = DocumentEditor()
+
     // MARK: - Export state
 
     /// Preflight issues found before the last export attempt.
@@ -100,7 +103,8 @@ struct ProjectWindow: View {
     // MARK: - Body
 
     var body: some View {
-        NavigationSplitView {
+        editor.bind(get: { document.project }, set: { document.project = $0 })
+        return NavigationSplitView {
             // Left pane: photo tray
             PhotoTrayView(document: $document)
                 .navigationSplitViewColumnWidth(min: 160, ideal: 200, max: 260)
@@ -206,6 +210,8 @@ struct ProjectWindow: View {
                 )
             }
         }
+        .environmentObject(editor)
+        .focusedSceneValue(\.documentEditor, editor)
     }
 
     // MARK: - Canvas
