@@ -78,3 +78,39 @@ final class DocumentEditorTests: XCTestCase {
         XCTAssertEqual(undos, DocumentEditor.historyLimit)
     }
 }
+
+extension DocumentEditorTests {
+
+    func test_interaction_collapsesManyMutationsToOneUndoStep() {
+        let (editor, read) = makeEditor(projectWithSpreads(1))
+        editor.beginInteraction()
+        for i in 0..<5 {
+            var p = read(); p.title = "step\(i)"; editor.setForTest(p)
+        }
+        editor.endInteraction("Zoom Photo")
+
+        XCTAssertTrue(editor.canUndo)
+        XCTAssertEqual(editor.undoActionName, "Zoom Photo")
+        editor.undo()
+        XCTAssertEqual(read().title, "T")            // one step back to the start
+        XCTAssertFalse(editor.canUndo)               // exactly one step was recorded
+    }
+
+    func test_interaction_withNoChange_recordsNothing() {
+        let (editor, _) = makeEditor(projectWithSpreads(1))
+        editor.beginInteraction()
+        editor.endInteraction("Zoom Photo")          // no mutation between begin/end
+        XCTAssertFalse(editor.canUndo)
+    }
+
+    func test_interaction_clearsRedoStackOnCommit() {
+        let (editor, read) = makeEditor(projectWithSpreads(1))
+        editor.perform("A") { var p = read(); p.title = "A"; editor.setForTest(p) }
+        editor.undo()
+        XCTAssertTrue(editor.canRedo)
+        editor.beginInteraction()
+        var p = read(); p.title = "B"; editor.setForTest(p)
+        editor.endInteraction("Move Photo")
+        XCTAssertFalse(editor.canRedo)
+    }
+}

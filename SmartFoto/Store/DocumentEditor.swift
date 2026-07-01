@@ -45,6 +45,27 @@ final class DocumentEditor: ObservableObject {
         redoStack.removeAll()
     }
 
+    private var interactionBefore: BookProject?
+
+    /// Begins a coalesced interaction (e.g. a pan/zoom gesture). Captures the
+    /// project once; intermediate mutations are applied live via the binding.
+    func beginInteraction() {
+        guard let get else { return }
+        // Ignore a nested begin (keep the earliest snapshot).
+        if interactionBefore == nil { interactionBefore = get() }
+    }
+
+    /// Ends a coalesced interaction, recording a single undo step iff the project
+    /// actually changed since `beginInteraction`.
+    func endInteraction(_ name: String) {
+        guard let get, let before = interactionBefore else { return }
+        interactionBefore = nil
+        if Self.layoutChanged(before, get()) {
+            push(before, name: name)
+            redoStack.removeAll()
+        }
+    }
+
     func undo() {
         guard let get, let set, let step = undoStack.popLast() else { return }
         redoStack.append(Snapshot(project: get(), name: step.name))
@@ -62,6 +83,12 @@ final class DocumentEditor: ObservableObject {
     private func push(_ project: BookProject, name: String) {
         undoStack.append(Snapshot(project: project, name: name))
         if undoStack.count > Self.historyLimit { undoStack.removeFirst() }
+    }
+
+    /// Layout equality via Codable encoding (BookProject is not Equatable).
+    private static func layoutChanged(_ a: BookProject, _ b: BookProject) -> Bool {
+        let enc = JSONEncoder()
+        return (try? enc.encode(a)) != (try? enc.encode(b))
     }
 
     /// Restores `snapshot`'s layout while keeping the *current* assets.
