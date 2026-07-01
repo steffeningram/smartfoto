@@ -45,6 +45,10 @@ struct ProjectWindow: View {
     /// Owns the undo/redo history for this window.
     @StateObject private var editor = DocumentEditor()
 
+    /// Debounce timer that ends the coalesced scroll-zoom interaction after the
+    /// wheel goes idle, so a burst of ticks collapses into one undo step.
+    @State private var scrollZoomEndWork: DispatchWorkItem? = nil
+
     // MARK: - Export state
 
     /// Preflight issues found before the last export attempt.
@@ -449,17 +453,27 @@ struct ProjectWindow: View {
 
     /// Resets the selected frame to aspect-fill (no zoom/pan).
     private func resetSelectedFrameZoom() {
-        selectedFrameBinding?.wrappedValue.transform = .identity
+        editor.perform("Reset Crop") {
+            selectedFrameBinding?.wrappedValue.transform = .identity
+        }
     }
 
     /// Applies a scroll-wheel delta to the selected photo's zoom. The binding's
-    /// setter re-clamps coverage/offset; we cap the maximum here.
+    /// setter re-clamps coverage/offset; we cap the maximum here. Coalesces a
+    /// burst of wheel ticks into a single undo step via a trailing debounce
+    /// that ends the interaction after the wheel goes idle.
     private func applyScrollZoom(_ delta: CGFloat) {
         guard let scaleBinding = selectedFrameScaleBinding else { return }
+        editor.beginInteraction()
         let range = SelectedPhotoInspector.defaultZoomRange
         let factor = 1.0 + Double(delta) * 0.01
         let proposed = scaleBinding.wrappedValue * factor
         scaleBinding.wrappedValue = min(max(proposed, range.lowerBound), range.upperBound)
+
+        scrollZoomEndWork?.cancel()
+        let work = DispatchWorkItem { editor.endInteraction("Zoom Photo") }
+        scrollZoomEndWork = work
+        DispatchQueue.main.asyncAfter(deadline: .now() + 0.4, execute: work)
     }
 
     // MARK: - Export Pipeline

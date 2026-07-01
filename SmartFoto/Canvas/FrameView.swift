@@ -23,6 +23,10 @@ import AppKit
 /// `Transferable` conformance on `String`.
 struct FrameView: View {
 
+    /// The document's undo/redo coordinator, used to coalesce pan/zoom gestures
+    /// into single undo steps.
+    @EnvironmentObject private var editor: DocumentEditor
+
     // MARK: - Inputs
 
     /// The index of this frame within the page's `frames` array (not `slotIndex`).
@@ -223,6 +227,7 @@ struct FrameView: View {
                 guard frame.assetID != nil, isSelected else { return }
                 if panStartTransform == nil {
                     panStartTransform = frame.transform
+                    editor.beginInteraction()
                 }
                 guard let start = panStartTransform else { return }
                 let (dx, dy) = CanvasGeometry.dragDeltaToNormalisedOffset(
@@ -244,6 +249,7 @@ struct FrameView: View {
             }
             .onEnded { _ in
                 panStartTransform = nil
+                editor.endInteraction("Move Photo")
             }
     }
 
@@ -255,6 +261,7 @@ struct FrameView: View {
                 guard frame.assetID != nil, isSelected else { return }
                 if zoomStartTransform == nil {
                     zoomStartTransform = frame.transform
+                    editor.beginInteraction()
                 }
                 guard let start = zoomStartTransform else { return }
                 let candidate = PhotoTransform(
@@ -271,6 +278,7 @@ struct FrameView: View {
             }
             .onEnded { _ in
                 zoomStartTransform = nil
+                editor.endInteraction("Zoom Photo")
             }
     }
 
