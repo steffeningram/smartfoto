@@ -68,8 +68,15 @@ enum AssetImporter {
             var captureDate: Date? = nil
 
             if let props = CGImageSourceCopyPropertiesAtIndex(source, 0, nil) as? [CFString: Any] {
-                pixelWidth  = (props[kCGImagePropertyPixelWidth]  as? Int) ?? 0
-                pixelHeight = (props[kCGImagePropertyPixelHeight] as? Int) ?? 0
+                // Storage dims from ImageIO; EXIF orientations 5–8 store the
+                // image rotated 90°, so report DISPLAY dims (swap w/h) to match
+                // the oriented decode used by canvas thumbnails and export.
+                let rawW = (props[kCGImagePropertyPixelWidth]  as? Int) ?? 0
+                let rawH = (props[kCGImagePropertyPixelHeight] as? Int) ?? 0
+                let orientation = (props[kCGImagePropertyOrientation] as? NSNumber)?.uint32Value ?? 1
+                let swapped = (5...8).contains(orientation)
+                pixelWidth  = swapped ? rawH : rawW
+                pixelHeight = swapped ? rawW : rawH
 
                 // Try EXIF date first, then TIFF
                 if let exif = props[kCGImagePropertyExifDictionary] as? [CFString: Any],
