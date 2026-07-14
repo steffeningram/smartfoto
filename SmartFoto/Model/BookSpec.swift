@@ -112,3 +112,18 @@ struct BookSpec: Codable, Equatable {
         BlurbCatalog.shared.size(for: blurbSizeID)?.safeMarginInches ?? 0.25
     }
 }
+
+// MARK: - Catalog coercion
+
+extension BookSpec {
+    /// Snaps `coverType`/`paperType` to values the current Blurb size supports
+    /// (unknown size IDs leave the spec unchanged, matching the inspector's
+    /// permissive picker fallback).
+    mutating func coerceToSupportedOptions(catalog: BlurbCatalog = .shared) {
+        guard let size = catalog.size(for: blurbSizeID) else { return }
+        let covers = CoverType.allCases.filter { size.supportedCoverTypes.contains($0.rawValue) }
+        if !covers.contains(coverType) { coverType = covers.first ?? .softcover }
+        let papers = PaperType.allCases.filter { size.supportedPaperTypes.contains($0.rawValue) }
+        if !papers.contains(paperType) { paperType = papers.first ?? .standard }
+    }
+}
