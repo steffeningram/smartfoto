@@ -28,6 +28,10 @@ struct PhotoTrayView: View {
     @State private var importCompleted = 0
     @State private var importTotal = 0
 
+    /// Problems from the last import (skipped files / picker failure), shown in one alert.
+    @State private var importProblems: [SkippedImport] = []
+    @State private var showImportProblems = false
+
     /// Asset IDs currently placed on any page — used to badge "in use" thumbnails.
     private var usedAssetIDs: Set<UUID> {
         var ids = Set<UUID>()
@@ -85,6 +89,17 @@ struct PhotoTrayView: View {
             ImportProgressView(completed: importCompleted, total: importTotal)
                 .interactiveDismissDisabled(true)
         }
+        .alert("Some photos weren't imported", isPresented: $showImportProblems) {
+            Button("OK", role: .cancel) {}
+        } message: {
+            Text(importProblemSummary)
+        }
+    }
+
+    private var importProblemSummary: String {
+        let shown = importProblems.prefix(8).map { "\($0.fileName): \($0.reason)" }
+        let extra = importProblems.count - shown.count
+        return shown.joined(separator: "\n") + (extra > 0 ? "\n…and \(extra) more" : "")
     }
 
     // MARK: - Subviews
@@ -194,26 +209,42 @@ struct PhotoTrayView: View {
     // MARK: - Import Handling
 
     private func handleImport(result: Result<[URL], Error>) {
-        guard case .success(let urls) = result, !urls.isEmpty else { return }
+        switch result {
+        case .failure(let error):
+            importProblems = [SkippedImport(fileName: "Photo picker",
+                                            reason: error.localizedDescription)]
+            showImportProblems = true
+        case .success(let urls):
+            guard !urls.isEmpty else { return }
 
-        importCompleted = 0
-        importTotal = urls.count
-        isImportingPhotos = true
+            importCompleted = 0
+            importTotal = urls.count
+            isImportingPhotos = true
+            let existingHashes = Set(document.project.assets.compactMap(\.contentHash))
 
-        // Import + on-device analysis are CPU/IO heavy; run them off the main
-        // thread (mirrors the async export path) so the window stays responsive.
-        DispatchQueue.global(qos: .userInitiated).async {
-            let importResult = AssetImporter.importAssets(from: urls, analyze: true) { completed, total in
-                DispatchQueue.main.async {
-                    importCompleted = completed
-                    importTotal = total
+            // Import + on-device analysis are CPU/IO heavy; run them off the main
+            // thread (mirrors the async export path) so the window stays responsive.
+            DispatchQueue.global(qos: .userInitiated).async {
+                let importResult = AssetImporter.importAssets(
+                    from: urls,
+                    analyze: true,
+                    existingHashes: existingHashes
+                ) { completed, total in
+                    DispatchQueue.main.async {
+                        importCompleted = completed
+                        importTotal = total
+                    }
                 }
-            }
-            DispatchQueue.main.async {
-                document.project.assets.append(contentsOf: importResult.assets)
-                document.pendingAssetData.merge(importResult.assetData) { _, new in new }
-                document.pendingThumbnailData.merge(importResult.thumbnailData) { _, new in new }
-                isImportingPhotos = false
+                DispatchQueue.main.async {
+                    document.project.assets.append(contentsOf: importResult.assets)
+                    document.pendingAssetData.merge(importResult.assetData) { _, new in new }
+                    document.pendingThumbnailData.merge(importResult.thumbnailData) { _, new in new }
+                    isImportingPhotos = false
+                    if !importResult.skipped.isEmpty {
+                        importProblems = importResult.skipped
+                        showImportProblems = true
+                    }
+                }
             }
         }
     }
