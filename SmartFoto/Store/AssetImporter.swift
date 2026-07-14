@@ -4,6 +4,12 @@ import ImageIO
 
 // MARK: - ImportResult
 
+/// A file that could not be imported, and why — surfaced to the user after import.
+struct SkippedImport: Equatable {
+    let fileName: String
+    let reason: String
+}
+
 /// Result of importing a set of image files into the document.
 struct ImportResult {
     /// Newly created Asset records.
@@ -12,6 +18,8 @@ struct ImportResult {
     var assetData: [String: Data]
     /// Thumbnail image data keyed by `Asset.thumbnailRelativePath` filename (for `pendingThumbnailData`).
     var thumbnailData: [String: Data]
+    /// Files that were not imported, with a user-facing reason.
+    var skipped: [SkippedImport] = []
 }
 
 // MARK: - AssetImporter
@@ -44,6 +52,7 @@ enum AssetImporter {
         var assets: [Asset] = []
         var assetData: [String: Data] = [:]
         var thumbnailData: [String: Data] = [:]
+        var skipped: [SkippedImport] = []
 
         let total = urls.count
         // Reused per import; `PhotoAnalyzer` is stateless so this is cheap.
@@ -53,7 +62,11 @@ enum AssetImporter {
             // Report progress for every URL, including ones we skip below.
             defer { progress?(index + 1, total) }
 
-            guard let data = try? Data(contentsOf: url) else { continue }
+            guard let data = try? Data(contentsOf: url) else {
+                skipped.append(SkippedImport(fileName: url.lastPathComponent,
+                                             reason: "Couldn't read the file"))
+                continue
+            }
 
             let assetID = UUID()
             let fileName = url.lastPathComponent
@@ -61,7 +74,12 @@ enum AssetImporter {
             let thumbFileName = "\(assetID.uuidString)_thumb.jpg"
 
             // Read image metadata via ImageIO
-            guard let source = CGImageSourceCreateWithData(data as CFData, nil) else { continue }
+            guard let source = CGImageSourceCreateWithData(data as CFData, nil),
+                  CGImageSourceGetCount(source) > 0 else {
+                skipped.append(SkippedImport(fileName: url.lastPathComponent,
+                                             reason: "Not a readable image"))
+                continue
+            }
 
             let pixelWidth: Int
             let pixelHeight: Int
@@ -89,6 +107,12 @@ enum AssetImporter {
             } else {
                 pixelWidth = 0
                 pixelHeight = 0
+            }
+
+            guard pixelWidth > 0, pixelHeight > 0 else {
+                skipped.append(SkippedImport(fileName: url.lastPathComponent,
+                                             reason: "Image has no pixel dimensions"))
+                continue
             }
 
             // Generate thumbnail
@@ -140,7 +164,7 @@ enum AssetImporter {
             }
         }
 
-        return ImportResult(assets: assets, assetData: assetData, thumbnailData: thumbnailData)
+        return ImportResult(assets: assets, assetData: assetData, thumbnailData: thumbnailData, skipped: skipped)
     }
 
     // MARK: - Helpers

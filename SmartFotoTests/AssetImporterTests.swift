@@ -49,4 +49,33 @@ final class AssetImporterTests: XCTestCase {
         XCTAssertEqual(result.assets[0].pixelWidth, 300)
         XCTAssertEqual(result.assets[0].pixelHeight, 400)
     }
+
+    func test_import_reportsUnreadableFileAsSkipped() {
+        let missing = URL(fileURLWithPath: NSTemporaryDirectory())
+            .appendingPathComponent("does-not-exist-\(UUID().uuidString).jpg")
+        let result = AssetImporter.importAssets(from: [missing])
+        XCTAssertTrue(result.assets.isEmpty)
+        XCTAssertEqual(result.skipped.count, 1)
+        XCTAssertEqual(result.skipped[0].fileName, missing.lastPathComponent)
+        XCTAssertEqual(result.skipped[0].reason, "Couldn't read the file")
+    }
+
+    func test_import_reportsNonImageFileAsSkipped() {
+        let url = URL(fileURLWithPath: NSTemporaryDirectory())
+            .appendingPathComponent("not-an-image-\(UUID().uuidString).jpg")
+        try! Data("plain text".utf8).write(to: url)
+        let result = AssetImporter.importAssets(from: [url])
+        XCTAssertTrue(result.assets.isEmpty)
+        XCTAssertEqual(result.skipped.count, 1)
+        XCTAssertEqual(result.skipped[0].reason, "Not a readable image")
+    }
+
+    func test_import_goodAndBadMix_importsGoodAndReportsBad() {
+        let good = writeJPEG(width: 100, height: 100)
+        let bad = URL(fileURLWithPath: NSTemporaryDirectory())
+            .appendingPathComponent("missing-\(UUID().uuidString).jpg")
+        let result = AssetImporter.importAssets(from: [good, bad])
+        XCTAssertEqual(result.assets.count, 1)
+        XCTAssertEqual(result.skipped.count, 1)
+    }
 }
