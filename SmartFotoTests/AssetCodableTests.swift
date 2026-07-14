@@ -20,4 +20,13 @@ final class AssetCodableTests: XCTestCase {
         let back = try JSONDecoder().decode(Asset.self, from: legacy)
         XCTAssertNil(back.focalPoint)
     }
+
+    func testDecodingLegacyJSONWithoutContentHashYieldsNil() throws {
+        let legacy = """
+        {"id":"\(UUID().uuidString)","originalFileName":"a.jpg","relativePath":"a",
+         "thumbnailRelativePath":"at","pixelWidth":10,"pixelHeight":10}
+        """.data(using: .utf8)!
+        let asset = try JSONDecoder().decode(Asset.self, from: legacy)
+        XCTAssertNil(asset.contentHash)
+    }
 }

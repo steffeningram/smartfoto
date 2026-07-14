@@ -1,6 +1,7 @@
 import Foundation
 import CoreGraphics
 import ImageIO
+import CryptoKit
 
 // MARK: - ImportResult
 
@@ -47,12 +48,14 @@ enum AssetImporter {
     static func importAssets(
         from urls: [URL],
         analyze: Bool = false,
+        existingHashes: Set<String> = [],
         progress: ((_ completed: Int, _ total: Int) -> Void)? = nil
     ) -> ImportResult {
         var assets: [Asset] = []
         var assetData: [String: Data] = [:]
         var thumbnailData: [String: Data] = [:]
         var skipped: [SkippedImport] = []
+        var seenHashes = existingHashes
 
         let total = urls.count
         // Reused per import; `PhotoAnalyzer` is stateless so this is cheap.
@@ -65,6 +68,16 @@ enum AssetImporter {
             guard let data = try? Data(contentsOf: url) else {
                 skipped.append(SkippedImport(fileName: url.lastPathComponent,
                                              reason: "Couldn't read the file"))
+                continue
+            }
+
+            // Skip re-imports of byte-identical files, both against assets
+            // already in the document and duplicates within this same batch.
+            let contentHash = SHA256.hash(data: data)
+                .map { String(format: "%02x", $0) }.joined()
+            guard !seenHashes.contains(contentHash) else {
+                skipped.append(SkippedImport(fileName: url.lastPathComponent,
+                                             reason: "Already imported"))
                 continue
             }
 
@@ -154,9 +167,11 @@ enum AssetImporter {
                 captureDate: captureDate,
                 qualityScore: qualityScore,
                 featurePrint: featurePrint,
-                focalPoint: focalPoint
+                focalPoint: focalPoint,
+                contentHash: contentHash
             )
 
+            seenHashes.insert(contentHash)
             assets.append(asset)
             assetData[assetFileName] = data
             if let td = thumbData_ {

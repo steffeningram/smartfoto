@@ -78,4 +78,28 @@ final class AssetImporterTests: XCTestCase {
         XCTAssertEqual(result.assets.count, 1)
         XCTAssertEqual(result.skipped.count, 1)
     }
+
+    func test_import_setsContentHash() {
+        let url = writeJPEG(width: 100, height: 100)
+        let result = AssetImporter.importAssets(from: [url])
+        XCTAssertEqual(result.assets[0].contentHash?.count, 64) // SHA-256 hex
+    }
+
+    func test_import_skipsDuplicateWithinSameBatch() {
+        let url = writeJPEG(width: 100, height: 100)
+        let result = AssetImporter.importAssets(from: [url, url])
+        XCTAssertEqual(result.assets.count, 1)
+        XCTAssertEqual(result.skipped.count, 1)
+        XCTAssertEqual(result.skipped[0].reason, "Already imported")
+    }
+
+    func test_import_skipsDuplicateOfExistingAsset() {
+        let url = writeJPEG(width: 100, height: 100)
+        let first = AssetImporter.importAssets(from: [url])
+        let second = AssetImporter.importAssets(
+            from: [url],
+            existingHashes: Set(first.assets.compactMap(\.contentHash)))
+        XCTAssertTrue(second.assets.isEmpty)
+        XCTAssertEqual(second.skipped.first?.reason, "Already imported")
+    }
 }

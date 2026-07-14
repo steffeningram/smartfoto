@@ -38,6 +38,10 @@ struct Asset: Codable, Identifiable {
     /// Computed at import from faces → saliency. `nil` → center crop.
     var focalPoint: CGPoint?
 
+    /// SHA-256 hex digest of the original file bytes, used to skip duplicate
+    /// re-imports. Optional so documents saved before this field decode cleanly.
+    var contentHash: String?
+
     // MARK: - Initialiser
 
     init(id: UUID = UUID(),
@@ -49,7 +53,8 @@ struct Asset: Codable, Identifiable {
          captureDate: Date? = nil,
          qualityScore: Double? = nil,
          featurePrint: [Float]? = nil,
-         focalPoint: CGPoint? = nil) {
+         focalPoint: CGPoint? = nil,
+         contentHash: String? = nil) {
         self.id = id
         self.originalFileName = originalFileName
         self.relativePath = relativePath
@@ -60,6 +65,7 @@ struct Asset: Codable, Identifiable {
         self.qualityScore = qualityScore
         self.featurePrint = featurePrint
         self.focalPoint = focalPoint
+        self.contentHash = contentHash
     }
 
     // MARK: - DPI Calculation
