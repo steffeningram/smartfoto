@@ -94,10 +94,14 @@ final class DocumentEditor: ObservableObject {
     }
 
     /// Layout equality via Codable encoding (BookProject is not Equatable).
+    /// Assets are stripped first: they sit outside the undo model, and skipping
+    /// them avoids re-encoding every featurePrint vector on each edit.
     private static func layoutChanged(_ a: BookProject, _ b: BookProject) -> Bool {
+        var la = a; la.assets = []
+        var lb = b; lb.assets = []
         let enc = JSONEncoder()
         enc.outputFormatting = .sortedKeys
-        return (try? enc.encode(a)) != (try? enc.encode(b))
+        return (try? enc.encode(la)) != (try? enc.encode(lb))
     }
 
     /// Restores `snapshot`'s layout while keeping the *current* assets.

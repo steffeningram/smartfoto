@@ -128,4 +128,15 @@ extension DocumentEditorTests {
         editor.undo()
         XCTAssertEqual(read().title, "T")                 // zoom rolled back to the original
     }
+
+    func test_assetOnlyChange_recordsNoUndoStep() {
+        let (editor, read) = makeEditor(projectWithSpreads(1))
+        editor.perform("Import") {
+            var p = read()
+            p.assets = [Asset(originalFileName: "x.jpg", relativePath: "x",
+                              thumbnailRelativePath: "xt", pixelWidth: 100, pixelHeight: 100)]
+            editor.setForTest(p)
+        }
+        XCTAssertFalse(editor.canUndo)   // assets live outside the undo model
+    }
 }
