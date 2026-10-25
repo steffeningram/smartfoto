@@ -1,6 +1,6 @@
 # Memory Footprint (P2-1) Implementation Plan
 
-> **For agentic workers:** REQUIRED SUB-SKILL: Use superpowers:subagent-driven-development (recommended) or superpowers:executing-plans to implement this plan task-by-task. Steps use checkbox (`- [ ]`) syntax for tracking.
+> **For agentic workers:** REQUIRED SUB-SKILL: Use superpowers:subagent-driven-development (recommended) or superpowers:executing-plans to implement this plan task-by-task. Steps use checkbox (`- [x]`) syntax for tracking.
 
 **Goal:** Close roadmap item P2-1 (large-library memory). Make export and import memory roughly flat in the number of photos instead of linear in their total decoded/encoded size, with no change to the exported PDF's crop or layout.
 
@@ -49,7 +49,7 @@ Root causes, confirmed with `heap`, `leaks --traceTree`, and `malloc_history`:
 - `MemoryTestSupport.writeNoiseJPEGs(count:width:height:) -> [URL]` — files in a fresh temp dir.
 - `MemoryTestSupport.currentFootprintMB() -> Double` — `proc_pid_rusage(getpid(), RUSAGE_INFO_V4, …).ri_phys_footprint / 1 MiB`.
 
-- [ ] **Step 1:** Implement the helper (no tests of its own; Tasks 1–2 exercise it):
+- [x] **Step 1:** Implement the helper (no tests of its own; Tasks 1–2 exercise it):
 
 ```swift
 import Foundation
@@ -96,7 +96,7 @@ enum MemoryTestSupport {
 }
 ```
 
-- [ ] **Step 2:** `xcodegen generate`, `BuildProject` (buildForTesting: true) — compiles.
+- [x] **Step 2:** `xcodegen generate`, `BuildProject` (buildForTesting: true) — compiles.
 
 ---
 
@@ -110,11 +110,11 @@ enum MemoryTestSupport {
 - `ImageCache.evict(_ key: String)` — drop one decoded image.
 - Cover export (`exportCover`, ~line 273) draws only two pages; leave its cache as is.
 
-- [ ] **Step 1: Failing tests** — `ExportMemoryTests`:
+- [x] **Step 1: Failing tests** — `ExportMemoryTests`:
   - `test_imageCache_evictDropsEntry`: decode a small JPEG via `orientedImage(forKey:"a"…)`, `evict("a")`, then request again with **corrupt** data for the same key → returns `nil` (proves the entry was dropped rather than served from cache).
   - `test_exportPeakGrowthPerPhoto_isBounded`: build two documents (4 and 8 photos, 6000×4000 noise, one photo per interior page, data loaded with `Data(contentsOf:options: .alwaysMapped)` exactly like an opened document). For each, sample `currentFootprintMB()` in the `progress` callback and record `max − startOfExport`. Assert `(peak8 − peak4) / 4 < 70` MB per photo. (Today ≈130 MB/photo; Task 1 prototype ≈36.) Export each to a temp URL and delete it afterwards.
-- [ ] **Step 2:** Run `RunSomeTests` for `ExportMemoryTests` — both FAIL (no `evict`; growth ≈130 MB/photo).
-- [ ] **Step 3: Implement.** In `export(...)`, before the render loop, compute each asset's last page index, then evict after drawing that page, and wrap each page in `autoreleasepool`:
+- [x] **Step 2:** Run `RunSomeTests` for `ExportMemoryTests` — both FAIL (no `evict`; growth ≈130 MB/photo).
+- [x] **Step 3: Implement.** In `export(...)`, before the render loop, compute each asset's last page index, then evict after drawing that page, and wrap each page in `autoreleasepool`:
 
 ```swift
         // Free each decoded image after the last page that draws it — keeping
@@ -144,8 +144,8 @@ enum MemoryTestSupport {
 ```
 
   Keep the "decode once per asset" property: an asset placed on pages 3 and 9 stays cached until page 9.
-- [ ] **Step 4:** `RunSomeTests` `ExportMemoryTests` + `PDFExporterSmokeTests` + `CoverGeometryTests` — PASS.
-- [ ] **Step 5:** Commit `perf(export): free decoded images after their last page`.
+- [x] **Step 4:** `RunSomeTests` `ExportMemoryTests` + `PDFExporterSmokeTests` + `CoverGeometryTests` — PASS.
+- [x] **Step 5:** Commit `perf(export): free decoded images after their last page`.
 
 ---
 
@@ -157,12 +157,12 @@ enum MemoryTestSupport {
 
 **Design:** For each URL: `FileManager.copyItem` into `FileManager.default.temporaryDirectory/SmartFotoStaging/` (on APFS this is a copy-on-write clone: instant and no extra disk use until either copy changes), `Data(contentsOf: clone, options: .alwaysMapped)`, then **remove the clone immediately**. The mapping keeps the bytes readable, so there is nothing to clean up later and a crash leaves nothing behind. We map our private clone, never the user's file, so later edits or truncation of the source can't change or crash the document. Fall back to `Data(contentsOf: url)` if cloning fails (e.g. read-only or odd volume); a failure there is still reported as "Couldn't read the file".
 
-- [ ] **Step 1: Failing tests**
+- [x] **Step 1: Failing tests**
   - `AssetImporterTests.test_import_dataSurvivesSourceOverwrite`: import a JPEG, then overwrite the source file with different bytes → `result.assetData[...]` still equals the original bytes (SHA-256 matches `asset.contentHash`).
   - `AssetImporterTests.test_import_leavesNoStagingFiles`: after import, `SmartFotoStaging` is empty or absent.
-  - `ImportMemoryTests.test_importFootprintGrowth_isSmall`: write 8 noise 6000×4000 JPEGs (~136 MB total), measure footprint before and after `AssetImporter.importAssets(from:analyze: true)` **while holding the result**. Assert growth < 40 MB (today ≈ total file size).
-- [ ] **Step 2:** Run — the overwrite and staging tests already pass today (heap copy), so the memory test is the red one. That's expected: those two guard the new design.
-- [ ] **Step 3: Implement** (replace the read):
+  - `ImportMemoryTests.test_importHeapGrowth_isSmall`: write 8 noise 6000×4000 JPEGs (~136 MB total), measure **live heap** (`malloc_zone_statistics`) before and after `AssetImporter.importAssets(from:analyze: true)` while holding the result. Assert growth < 40 MB (was 165 MB). *(As executed: a footprint delta passed even before the fix, because buffers freed while generating the photos were reused by the import. Live heap measures what the result actually holds.)*
+- [x] **Step 2:** Run — the overwrite and staging tests already pass today (heap copy), so the memory test is the red one. That's expected: those two guard the new design.
+- [x] **Step 3: Implement** (replace the read):
 
 ```swift
             guard let data = readMapped(url) else {
@@ -189,8 +189,8 @@ enum MemoryTestSupport {
     }
 ```
 
-- [ ] **Step 4:** `RunSomeTests` `AssetImporterTests` + `ImportMemoryTests` — PASS.
-- [ ] **Step 5:** Commit `perf(import): memory-map imported photos via a private clone`.
+- [x] **Step 4:** `RunSomeTests` `AssetImporterTests` + `ImportMemoryTests` — PASS.
+- [x] **Step 5:** Commit `perf(import): memory-map imported photos via a private clone`.
 
 ---
 
@@ -202,13 +202,13 @@ enum MemoryTestSupport {
 - Modify: `SmartFoto/Export/PDFExporter.swift` — `drawImage` (~line 629) and `ImageCache` keys.
 - Test: `SmartFotoTests/ExportMemoryTests.swift` (extend)
 
-- [ ] **Step 1: Failing tests**
+- [x] **Step 1: Failing tests**
   - `test_decodeSize_capsAt300DPI`: 6000×4000 photo in a 2″-wide frame at identity → decode size's long edge ≤ `ceil(6000 × (2 × 300) / visibleSourceWidth)` and well below 6000.
   - `test_decodeSize_neverUpscales`: 600×400 photo in a full 8×10 page → decode at full 600.
   - `test_decodeSize_accountsForZoom`: same frame at `scale: 2` needs ~2× the pixels of `scale: 1` (capped at full resolution).
   - `test_exportPDFSmaller_withSameCropCentre`: export one page with a high-res noise photo; the PDF is smaller than full-res embedding would be, and a rendered PDF page's centre pixel matches the source photo's centre pixel within JPEG tolerance (guards crop alignment).
-- [ ] **Step 2:** Run — FAIL.
-- [ ] **Step 3: Implement.** Extract a pure, testable helper and use it in `drawImage`:
+- [x] **Step 2:** Run — FAIL.
+- [x] **Step 3: Implement.** Extract a pure, testable helper and use it in `drawImage`:
 
 ```swift
     /// Print resolution export embeds at. Frames that can't reach it keep every pixel.
@@ -230,8 +230,8 @@ enum MemoryTestSupport {
 ```
 
   Key the cache by `"\(relativePath)@\(longEdge)"` (one asset can sit in different-sized frames) and make `ImageCache.evict` drop every key for that asset. `sourceRect` is then computed against the *decoded* image's pixel size, as `drawImage` already does, so the crop stays proportionally identical.
-- [ ] **Step 4:** `RunSomeTests` `ExportMemoryTests`, `PDFExporterSmokeTests`, `CoverGeometryTests`, `ExportPreflightTests` — PASS. Preflight DPI warnings are computed from `Asset.pixelWidth` (the original) and must not change.
-- [ ] **Step 5:** Commit `perf(export): embed photos at 300 DPI print resolution`.
+- [x] **Step 4:** `RunSomeTests` `ExportMemoryTests`, `PDFExporterSmokeTests`, `CoverGeometryTests`, `ExportPreflightTests` — PASS. Preflight DPI warnings are computed from `Asset.pixelWidth` (the original) and must not change.
+- [x] **Step 5:** Commit `perf(export): embed photos at 300 DPI print resolution`.
 
 ---
 
@@ -243,21 +243,37 @@ enum MemoryTestSupport {
 
 **Why:** When a photo has no thumbnail, `AssetImageProvider` falls back to `NSImage(data: fullData)` and caches up to 200 such images (~96 MB each decoded). Separately, the tray decodes a fresh `NSImage` from thumbnail data on every SwiftUI body pass (CPU churn, uncached).
 
-- [ ] **Step 1: Failing test** `test_fallbackWithoutThumbnail_isDownsampled`: document with full-res data but no thumbnail for an asset → returned image's long-edge pixel size ≤ `AssetImporter.thumbnailMaxDimension × 2`.
-- [ ] **Step 2: Implement:** the fallback uses `CGImageSourceCreateThumbnailAtIndex` with `kCGImageSourceThumbnailMaxPixelSize: thumbnailMaxDimension * 2`, `kCGImageSourceCreateThumbnailWithTransform: true`, `kCGImageSourceCreateThumbnailFromImageAlways: true`, wrapped in `NSImage(cgImage:size:)`. `AssetThumbnailView.thumbnail` calls `AssetImageProvider.shared.image(for:in:)` instead of `NSImage(data:)`.
-- [ ] **Step 3:** Tests PASS; commit `perf(canvas): downsample thumbnail-less photos; cache tray thumbnails`.
+- [x] **Step 1: Failing test** `test_fallbackWithoutThumbnail_isDownsampled`: document with full-res data but no thumbnail for an asset → returned image's long-edge pixel size ≤ `AssetImporter.thumbnailMaxDimension × 2`.
+- [x] **Step 2: Implement:** the fallback uses `CGImageSourceCreateThumbnailAtIndex` with `kCGImageSourceThumbnailMaxPixelSize: thumbnailMaxDimension * 2`, `kCGImageSourceCreateThumbnailWithTransform: true`, `kCGImageSourceCreateThumbnailFromImageAlways: true`, wrapped in `NSImage(cgImage:size:)`. `AssetThumbnailView.thumbnail` calls `AssetImageProvider.shared.image(for:in:)` instead of `NSImage(data:)`.
+- [x] **Step 3:** Tests PASS; commit `perf(canvas): downsample thumbnail-less photos; cache tray thumbnails`.
 
 ---
 
 ### Task 5: Verify in the real app (Xcode MCP) and run the full suite
 
-- [ ] **Step 1:** `RunAllTests` via the Xcode MCP — all pass (read `counts`).
-- [ ] **Step 2:** Generate the 30-photo benchmark book (noise 6000×4000, one photo per page; the generator used for this plan's evidence sits in the session scratchpad. Re-create it from Task 0's helper if it's gone) and verify in the Debug app (`RunProject`, then `open -a <DerivedData Debug .app> Bench30.smartfoto`):
+- [x] **Step 1:** `RunAllTests` via the Xcode MCP — all pass (read `counts`).
+- [x] **Step 2:** Generate the 30-photo benchmark book (noise 6000×4000, one photo per page; the generator used for this plan's evidence sits in the session scratchpad. Re-create it from Task 0's helper if it's gone) and verify in the Debug app (`RunProject`, then `open -a <DerivedData Debug .app> Bench30.smartfoto`):
   - after opening: `footprint <pid>` ≤ ~60 MB (unchanged; regression check);
   - Import 30 noise photos through the tray: footprint grows < 60 MB;
   - Export PDF: watch `footprint <pid>` while it runs; peak well under 1.5 GB (with Task 3: under 1 GB);
   - Open the exported PDF in Preview; spot-check that crops match the canvas on a zoomed/panned photo.
-- [ ] **Step 3:** Record before/after numbers in the PR description; `StopProject`.
+- [x] **Step 3:** Record before/after numbers in the PR description; `StopProject`.
+
+## Results (executed 2026-10-25, branch `fix/memory-footprint`)
+
+Same 30 × 24 MP benchmark as the Evidence section, run against the committed code:
+
+| | Before | After |
+|---|---|---|
+| Export peak memory | 3,989 MB | **841 MB** |
+| Export PDF size | 1,079 MB | **599 MB** |
+| Export time | 33 s | **26 s** |
+| Import, memory held | 549 MB | **30 MB** (no staging files left) |
+| Open saved book (Debug app via Xcode MCP) | 52 MB | 60 MB (photos still mapped from disk) |
+
+Full suite via the Xcode MCP: 210/210 pass (12 new tests). Not verified by hand in the UI:
+importing and exporting through the app's own buttons, and a visual check of an
+exported PDF. The crop-position test covers export alignment automatically.
 
 ## Out of scope (follow-ups)
 

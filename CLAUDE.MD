@@ -26,8 +26,11 @@ real Xcode. Open the project once per session, then pass the returned
   its logs, stop it. The Debug app lives under
   `~/Library/Developer/Xcode/DerivedData/SmartFoto-*/Build/Products/Debug/SmartFoto.app`;
   open a document in it with `open -a <that .app> <file.smartfoto>`.
-- After `xcodegen generate` (new files), Xcode reloads the project automatically;
-  if a tool reports a stale project, call `XcodeOpenWorkspace` again.
+- After `xcodegen generate` (new files) the open project loses its scheme and tools
+  fail with `No active run context` / `The workspace has no schemes`. Fix:
+  `XcodeCloseWorkspace` then `XcodeOpenWorkspace`, and use the **new**
+  `workspaceIdentifier` it returns (the old one is invalid). If the scheme is still
+  missing right after reopening, close/reopen once more.
 
 **Fast iterate (no Xcode needed)** — compile with `swiftc` into a
 hand-assembled `.app` bundle, then `open` it:
@@ -69,7 +72,10 @@ Measure, don't guess — use the app's own code paths and the system tools:
   — who holds a block. Run the process with `MallocStackLogging=1` and use
   `malloc_history <pid> <addr>` for the allocation backtrace.
 - In code: `proc_pid_rusage(getpid(), RUSAGE_INFO_V4, …)` → `ri_phys_footprint` /
-  `ri_lifetime_max_phys_footprint` for in-process peak checks.
+  `ri_lifetime_max_phys_footprint` for in-process peak checks. For "how much does
+  this result hold?" use live heap bytes (`malloc_zone_statistics(nil, &stats)` →
+  `size_in_use`) instead: footprint deltas are masked when the code under test
+  reuses buffers freed earlier in the test. Helpers: `SmartFotoTests/MemoryTestSupport.swift`.
 - Synthetic test photos must be noise (`arc4random_buf`), not solid colour —
   solid images compress to almost nothing and hide size-dependent problems.
 
