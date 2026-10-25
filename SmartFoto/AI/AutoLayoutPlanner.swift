@@ -180,6 +180,13 @@ enum AutoLayoutPlanner {
         return lower...upper
     }
 
+    /// The page counts a whole book of these scenes can fill (each scene
+    /// starts on a new page). `0...0` for no photos.
+    static func feasiblePageRange(sceneSizes: [Int], allowedSizes: [Int]) -> ClosedRange<Int> {
+        let ranges = sceneSizes.map { feasiblePageRange(photoCount: $0, allowedSizes: allowedSizes) }
+        return ranges.reduce(0) { $0 + $1.lowerBound }...ranges.reduce(0) { $0 + $1.upperBound }
+    }
+
     /// Splits a `target` page count across scenes in proportion to their photo
     /// counts (largest remainder, so the parts sum exactly), within each
     /// scene's feasible range. The target itself is clamped to what the scenes

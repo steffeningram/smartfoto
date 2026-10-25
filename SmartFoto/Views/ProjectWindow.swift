@@ -92,6 +92,10 @@ struct ProjectWindow: View {
     /// True while the Auto Build settings sheet is shown.
     @State private var showAutoBuildSettings: Bool = false
 
+    /// The settings of the build under review; saved to the document when the
+    /// suggestion is applied.
+    @State private var autoBuildPreferences: AutoBuildPreferences?
+
     // MARK: - Init
 
     init(document: Binding<SmartFotoDocument>) {
@@ -174,9 +178,12 @@ struct ProjectWindow: View {
         .sheet(isPresented: $showAutoBuildSettings) {
             AutoBuildSettingsView(
                 assets: document.project.assets,
-                onBuild: { options in
+                spec: document.project.spec,
+                initial: document.project.autoBuildSettings,
+                onBuild: { prefs in
                     showAutoBuildSettings = false
-                    runAutoBuild(options: options)
+                    autoBuildPreferences = prefs
+                    runAutoBuild(options: prefs.options())
                 },
                 onCancel: { showAutoBuildSettings = false }
             )
@@ -536,6 +543,7 @@ struct ProjectWindow: View {
     private func applyAutoBuild(_ suggestion: AutoBuildSuggestion) {
         editor.perform("Auto Build") {
             document.project.spreads = suggestion.plannedSpreads
+            if let autoBuildPreferences { document.project.autoBuildSettings = autoBuildPreferences }
             for refreshed in suggestion.refreshedAssets {
                 if let i = document.project.assets.firstIndex(where: { $0.id == refreshed.id }) {
                     document.project.assets[i] = refreshed

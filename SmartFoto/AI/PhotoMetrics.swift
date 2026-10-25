@@ -53,7 +53,7 @@ struct ScoredAsset: Equatable {
 }
 
 /// How the book's photos are ordered (and whether date-scene grouping applies).
-enum BookSortOrder: String, CaseIterable, Equatable {
+enum BookSortOrder: String, CaseIterable, Equatable, Codable {
     case date    // chronological scene grouping (capture date)
     case name    // flat order by original file name
     case quality // flat order by descending quality score
