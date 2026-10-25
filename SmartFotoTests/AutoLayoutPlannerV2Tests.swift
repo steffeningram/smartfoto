@@ -148,4 +148,47 @@ final class AutoLayoutPlannerV2Tests: XCTestCase {
         let ids = Set(photoPages(spreads).map(\.templateID))
         XCTAssertEqual(ids.count, 1, "got \(ids)")
     }
+
+    // MARK: - Cover
+
+    func testEmptyFrontCoverGetsTheBestPhoto() {
+        let photos = scene(12, score: { $0 == 7 ? 0.9 : 0.5 }, aspect: 0.75)
+        var o = options(target: 6)
+        o.fillCover = true
+        let cover = Spread.makeCover()
+        let spreads = AutoLayoutPlanner.plan(scenes: [photos], coverSpread: cover,
+                                             options: o, pageAspect: 0.8)
+        let front = spreads[0].rightPage
+        XCTAssertEqual(spreads[0].id, cover.id)
+        XCTAssertEqual(front.frames.compactMap(\.assetID), [photos[7].assetID])
+        XCTAssertEqual(spreads[0].leftPage.photoCount, 0, "the back cover is left alone")
+        XCTAssertEqual(photoPages(spreads).reduce(0) { $0 + $1.photoCount }, 12,
+                       "the cover photo still appears inside the book")
+    }
+
+    func testCoverPrefersAPhotoThatFitsItsShape() {
+        // A landscape scoring a little higher loses to a portrait on a
+        // portrait cover; a much better landscape still wins.
+        let close = [ScoredAsset(assetID: UUID(), captureDate: nil, score: 0.80, imageAspect: 1.5),
+                     ScoredAsset(assetID: UUID(), captureDate: nil, score: 0.75, imageAspect: 0.75)]
+        XCTAssertEqual(AutoLayoutPlanner.coverPhoto(from: close, pageAspect: 0.8)?.assetID, close[1].assetID)
+        let clear = [ScoredAsset(assetID: UUID(), captureDate: nil, score: 0.95, imageAspect: 1.5),
+                     ScoredAsset(assetID: UUID(), captureDate: nil, score: 0.60, imageAspect: 0.75)]
+        XCTAssertEqual(AutoLayoutPlanner.coverPhoto(from: clear, pageAspect: 0.8)?.assetID, clear[0].assetID)
+    }
+
+    func testCoverWithAPhotoOrOptionOffIsUntouched() {
+        let photos = scene(6, score: { $0 == 2 ? 0.9 : 0.5 })
+        var cover = Spread.makeCover()
+        let mine = UUID()
+        cover.rightPage.frames[0].assetID = mine
+        var o = options(target: 4)
+        o.fillCover = true
+        let kept = AutoLayoutPlanner.plan(scenes: [photos], coverSpread: cover, options: o, pageAspect: 0.8)
+        XCTAssertEqual(kept[0].rightPage.frames.compactMap(\.assetID), [mine])
+
+        o.fillCover = false
+        let off = AutoLayoutPlanner.plan(scenes: [photos], coverSpread: .makeCover(), options: o, pageAspect: 0.8)
+        XCTAssertEqual(off[0].rightPage.photoCount, 0)
+    }
 }

@@ -419,6 +419,27 @@ enum AutoLayoutPlanner {
             interior.append(Spread.makeBlank())
         }
 
-        return [coverSpread] + interior
+        var cover = coverSpread
+        if options.fillCover, cover.rightPage.photoCount == 0,
+           let best = coverPhoto(from: nonEmpty.flatMap { $0 }, pageAspect: pageAspect) {
+            // Front cover = the cover spread's right page. Keep its identity and
+            // background; take the planned single-photo layout and crop.
+            let planned = makePage(from: [best], pageAspect: pageAspect)
+            cover.rightPage.templateID = planned.templateID
+            cover.rightPage.frames = planned.frames
+            cover.rightPage.customFrameRects = planned.customFrameRects
+        }
+
+        return [cover] + interior
+    }
+
+    /// The photo for the front cover: the best score, with a photo whose
+    /// orientation suits the cover preferred unless another is clearly better.
+    static func coverPhoto(from photos: [ScoredAsset], pageAspect: Double) -> ScoredAsset? {
+        let coverShape = PhotoOrientation.classify(aspect: pageAspect)
+        func value(_ p: ScoredAsset) -> Double {
+            p.score - (PhotoOrientation.classify(aspect: p.imageAspect) == coverShape ? 0 : 0.1)
+        }
+        return photos.max { value($0) < value($1) }
     }
 }
