@@ -65,7 +65,7 @@ enum AssetImporter {
             // Report progress for every URL, including ones we skip below.
             defer { progress?(index + 1, total) }
 
-            guard let data = try? Data(contentsOf: url) else {
+            guard let data = readMapped(url) else {
                 skipped.append(SkippedImport(fileName: url.lastPathComponent,
                                              reason: "Couldn't read the file"))
                 continue
@@ -183,6 +183,24 @@ enum AssetImporter {
     }
 
     // MARK: - Helpers
+
+    /// Reads `url` as memory-mapped (file-backed) data via a private clone, so
+    /// imported photos cost no heap memory and later edits to the user's
+    /// original can't change or truncate the document's copy. On APFS the clone
+    /// is instant and shares disk blocks with the original; it is deleted right
+    /// away because the mapping keeps the bytes readable. Falls back to a plain
+    /// read when cloning or mapping isn't possible.
+    private static func readMapped(_ url: URL) -> Data? {
+        let fm = FileManager.default
+        let staging = fm.temporaryDirectory.appendingPathComponent("SmartFotoStaging", isDirectory: true)
+        let clone = staging.appendingPathComponent(UUID().uuidString)
+        if (try? fm.createDirectory(at: staging, withIntermediateDirectories: true)) != nil,
+           (try? fm.copyItem(at: url, to: clone)) != nil {
+            defer { try? fm.removeItem(at: clone) }
+            if let data = try? Data(contentsOf: clone, options: .alwaysMapped) { return data }
+        }
+        return try? Data(contentsOf: url)
+    }
 
     private static func parseExifDate(_ string: String) -> Date? {
         // EXIF date format: "yyyy:MM:dd HH:mm:ss"

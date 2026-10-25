@@ -48,6 +48,16 @@ enum MemoryTestSupport {
         return Double(info.ri_phys_footprint) / 1_048_576
     }
 
+    /// Bytes currently allocated on the heap (all malloc zones), in MiB. Unlike
+    /// the footprint, this can't be masked by freed buffers being reused, so it
+    /// measures exactly what a result is holding on to. Memory-mapped file data
+    /// is not on the heap and doesn't count.
+    static func liveHeapMB() -> Double {
+        var stats = malloc_statistics_t()
+        malloc_zone_statistics(nil, &stats)
+        return Double(stats.size_in_use) / 1_048_576
+    }
+
     /// A document with one photo per interior page, its full-res data
     /// memory-mapped the way an opened document's is.
     static func documentWithPhotos(_ urls: [URL]) -> SmartFotoDocument {

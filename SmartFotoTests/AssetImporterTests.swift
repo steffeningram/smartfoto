@@ -102,4 +102,27 @@ final class AssetImporterTests: XCTestCase {
         XCTAssertTrue(second.assets.isEmpty)
         XCTAssertEqual(second.skipped.first?.reason, "Already imported")
     }
+
+    func test_import_dataSurvivesSourceOverwrite() throws {
+        // Imported bytes must belong to the document: editing or replacing the
+        // user's original afterwards can't change (or truncate) them.
+        let url = writeJPEG(width: 120, height: 80)
+        let original = try Data(contentsOf: url)
+        let result = AssetImporter.importAssets(from: [url])
+        let asset = try XCTUnwrap(result.assets.first)
+
+        // A non-atomic write rewrites the same file in place (same inode).
+        try Data(repeating: 0xAB, count: 10).write(to: url)
+
+        XCTAssertEqual(result.assetData[asset.relativePath], original)
+    }
+
+    func test_import_leavesNoStagingFiles() {
+        let url = writeJPEG(width: 100, height: 100)
+        _ = AssetImporter.importAssets(from: [url])
+        let staging = FileManager.default.temporaryDirectory
+            .appendingPathComponent("SmartFotoStaging", isDirectory: true)
+        let leftovers = (try? FileManager.default.contentsOfDirectory(atPath: staging.path)) ?? []
+        XCTAssertTrue(leftovers.isEmpty, "staging clones must be removed: \(leftovers)")
+    }
 }
