@@ -79,6 +79,11 @@ struct AutoLayoutOptions: Equatable {
     /// Calibrated for the Euclidean (L2) distance between Vision's L2-normalized
     /// image feature prints; revisit if the feature-print format changes.
     var duplicateDistanceThreshold: Float = 0.35
+    /// Give standout photos (well above their scene's typical score) a page
+    /// of their own, when single-photo pages are allowed.
+    var heroPages: Bool = true
+    /// Put the best photo on the front cover when the cover is empty.
+    var fillCover: Bool = true
 
     /// Largest allowed page size; never below 1. Derived from `allowedPageSizes`.
     var maxPhotosPerPage: Int { allowedPageSizes.max() ?? 1 }
