@@ -69,6 +69,10 @@ struct ProjectWindow: View {
     /// One-line status message shown below the toolbar (cleared after 4 s).
     @State private var exportStatusMessage: String? = nil
 
+    /// Pending auto-clear of `exportStatusMessage`; replaced by each new message
+    /// so an older timer can't clear a newer message early.
+    @State private var statusClearWork: DispatchWorkItem? = nil
+
     /// True while an export runs on a background thread (drives the progress sheet).
     @State private var isExporting: Bool = false
 
@@ -261,7 +265,7 @@ struct ProjectWindow: View {
                 Image(systemName: "rectangle.split.2x1.fill")
                     .font(.system(size: 48))
                     .foregroundStyle(.secondary)
-                Text("Select a spread in the inspector to start editing")
+                Text("Select a spread in the strip below to start editing")
                     .font(.title3)
                     .foregroundStyle(.secondary)
                     .multilineTextAlignment(.center)
@@ -292,7 +296,11 @@ struct ProjectWindow: View {
                     scale: scaleBinding,
                     zoomRange: SelectedPhotoInspector.defaultZoomRange,
                     effectiveDPI: selectedFrameEffectiveDPI,
-                    onReset: resetSelectedFrameZoom
+                    onReset: resetSelectedFrameZoom,
+                    onEditingChanged: { editing in
+                        if editing { editor.beginInteraction("Zoom Photo") }
+                        else { editor.endInteraction() }
+                    }
                 )
                 Divider()
                 BookSetupInspector(document: $document)
@@ -635,8 +643,9 @@ struct ProjectWindow: View {
     /// Shows a transient status message that disappears after 4 seconds.
     private func setStatus(_ message: String) {
         exportStatusMessage = message
-        DispatchQueue.main.asyncAfter(deadline: .now() + 4) {
-            exportStatusMessage = nil
-        }
+        statusClearWork?.cancel()
+        let work = DispatchWorkItem { exportStatusMessage = nil }
+        statusClearWork = work
+        DispatchQueue.main.asyncAfter(deadline: .now() + 4, execute: work)
     }
 }

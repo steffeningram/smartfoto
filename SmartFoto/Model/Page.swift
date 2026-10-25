@@ -67,6 +67,20 @@ struct Page: Codable, Identifiable {
         return Page(templateID: templateID, frames: frames)
     }
 
+    /// A copy of this page with fresh IDs for the page, its frames, and its text
+    /// boxes, so a duplicated spread never shares identity (selection, SwiftUI
+    /// identity) with its original.
+    func duplicated() -> Page {
+        Page(templateID: templateID,
+             frames: frames.map { PhotoFrame(slotIndex: $0.slotIndex, assetID: $0.assetID, transform: $0.transform) },
+             texts: texts.map { t in
+                 TextElement(string: t.string, fontName: t.fontName, fontSize: t.fontSize,
+                             colorHex: t.colorHex, rect: t.rect, alignment: t.alignment)
+             },
+             background: background,
+             customFrameRects: customFrameRects)
+    }
+
     // MARK: - Derived
 
     /// Number of frames that actually hold a photo (used to choose count-matched
@@ -83,5 +97,8 @@ struct Page: Codable, Identifiable {
         let old = frames
         templateID = template.id
         frames = template.reflowedFrames(from: old)
+        // Custom rects (procedural pages) take precedence in `normalizedSlotRect`,
+        // so they must go or the new template would never be shown.
+        customFrameRects = nil
     }
 }

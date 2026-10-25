@@ -46,6 +46,11 @@ struct SpreadCanvasView: View {
 
     @EnvironmentObject private var editor: DocumentEditor
 
+    /// Photos from the last drop that didn't fit on the page (a page holds at
+    /// most 16); drives the "not placed" alert.
+    @State private var unplacedCount: Int = 0
+    @State private var showUnplacedAlert: Bool = false
+
     // MARK: - Constants
 
     /// Gap between the two pages in display points.
@@ -92,6 +97,11 @@ struct SpreadCanvasView: View {
                 .toggleStyle(.button)
                 .help("Show bleed and safe-margin guides")
             }
+        }
+        .alert("Page is full", isPresented: $showUnplacedAlert) {
+            Button("OK", role: .cancel) {}
+        } message: {
+            Text("A page holds at most 16 photos, so \(unplacedCount) photo\(unplacedCount == 1 ? " wasn't" : "s weren't") placed. They're still in the Photos tray.")
         }
     }
 
@@ -158,13 +168,14 @@ struct SpreadCanvasView: View {
     }
 
     /// Combines the photos already on the page with the newly dropped ones, picks
-    /// an N-up layout for the total (capped at 4 cells), and fills the cells in
+    /// an N-up layout for the total (capped at 16 cells), and fills the cells in
     /// order. Already-placed photos keep their crop/zoom (their transform is
     /// carried forward); newly added photos get the aspect-fill baseline. With the
     /// resolution-independent transform model a preserved transform stays valid at
     /// the new cell's size, so rearranging crops rather than re-fits.
     private func autoArrange(adding ids: [UUID], isLeft: Bool) {
         guard spreadIndex < document.project.spreads.count else { return }
+        var overflow = 0
         editor.perform("Arrange Photos") {
             var page = isLeft ? spread.leftPage : spread.rightPage
 
@@ -178,6 +189,7 @@ struct SpreadCanvasView: View {
             }
             guard !placed.isEmpty else { return }
 
+            overflow = max(0, placed.count - 16)
             let count = max(1, min(placed.count, 16))
             let template = LayoutTemplate.template(forPhotoCount: count)
             var frames = template.reflowedFrames(from: [])
@@ -195,9 +207,14 @@ struct SpreadCanvasView: View {
             }
             page.templateID = template.id
             page.frames = frames
+            page.customFrameRects = nil
 
             if isLeft { document.project.spreads[spreadIndex].leftPage = page }
             else      { document.project.spreads[spreadIndex].rightPage = page }
+        }
+        if overflow > 0 {
+            unplacedCount = overflow
+            showUnplacedAlert = true
         }
     }
 

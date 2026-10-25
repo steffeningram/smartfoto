@@ -15,6 +15,9 @@ struct SelectedPhotoInspector: View {
     let effectiveDPI: Double?
     /// Resets the crop to aspect-fill.
     let onReset: () -> Void
+    /// Called with `true` when a slider drag begins and `false` when it ends, so
+    /// the drag can be recorded as a single undo step.
+    var onEditingChanged: (Bool) -> Void = { _ in }
 
     static let defaultZoomRange: ClosedRange<Double> = 1.0...4.0
 
@@ -26,7 +29,7 @@ struct SelectedPhotoInspector: View {
             HStack(spacing: 8) {
                 Image(systemName: "minus.magnifyingglass")
                     .foregroundStyle(.secondary)
-                Slider(value: $scale, in: zoomRange)
+                Slider(value: $scale, in: zoomRange, onEditingChanged: onEditingChanged)
                 Image(systemName: "plus.magnifyingglass")
                     .foregroundStyle(.secondary)
             }

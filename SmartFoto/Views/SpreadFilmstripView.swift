@@ -179,8 +179,8 @@ struct SpreadFilmstripView: View {
             let copy = Spread(
                 id: UUID(),
                 isCover: false,
-                leftPage: original.leftPage,
-                rightPage: original.rightPage
+                leftPage: original.leftPage.duplicated(),
+                rightPage: original.rightPage.duplicated()
             )
             document.project.spreads.insert(copy, at: idx + 1)
         }
