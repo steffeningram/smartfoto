@@ -632,11 +632,34 @@ enum PDFExporter {
 
     // MARK: - Image Drawing
 
+    /// Print resolution photos are embedded at. Print can't use more, and frames
+    /// whose photo can't reach it keep every original pixel.
+    static let targetExportDPI: Double = 300
+
+    /// The long-edge pixel size to decode `asset` at so the crop visible in a
+    /// frame of `frameSize` points reaches `targetExportDPI` — never larger than
+    /// the original. Decoding full 24 MP photos for small frames multiplied
+    /// export memory and PDF size for no print benefit.
+    static func decodeLongEdge(asset: Asset, transform: PhotoTransform, frameSize: CGSize) -> Int {
+        let full = max(asset.pixelWidth, asset.pixelHeight)
+        let visible = CanvasGeometry.sourceRect(
+            transform: transform,
+            imagePixelSize: CGSize(width: asset.pixelWidth, height: asset.pixelHeight),
+            frameSize: frameSize
+        )
+        guard full > 0, visible.width > 0 else { return full }
+        // The crop has the frame's aspect ratio, so the width ratio holds for height too.
+        let neededPixels = Double(frameSize.width) / 72.0 * targetExportDPI
+        let ratio = min(1.0, neededPixels / Double(visible.width))
+        return max(1, Int((Double(full) * ratio).rounded(.up)))
+    }
+
     /// Draws a placed photo into `frameRect`, applying the crop from
     /// `CanvasGeometry.sourceRect(transform:imagePixelSize:frameSize:)`.
     ///
     /// Steps:
-    /// 1. Decode full-res `CGImage` from `data`, correcting EXIF orientation.
+    /// 1. Decode a `CGImage` from `data` at the frame's print resolution
+    ///    (`decodeLongEdge`), correcting EXIF orientation.
     /// 2. Compute the source rect (visible crop) in image pixel space.
     /// 3. Clip the context to `frameRect`.
     /// 4. Crop the image to the source rect.
@@ -652,11 +675,13 @@ enum PDFExporter {
     ) {
         guard frameRect.width > 0, frameRect.height > 0 else { return }
 
-        // Decode once per asset (cached), with EXIF orientation applied by ImageIO.
+        // Decode once per asset and size (cached), at the resolution this frame
+        // needs for print, with EXIF orientation applied by ImageIO.
         guard let image = cache.orientedImage(
             forKey: asset.relativePath,
             data: data,
-            maxPixelSize: max(asset.pixelWidth, asset.pixelHeight)
+            maxPixelSize: decodeLongEdge(asset: asset, transform: frame.transform,
+                                         frameSize: frameRect.size)
         ) else { return }
 
         let pixelSize = CGSize(
@@ -836,22 +861,23 @@ enum PDFExporter {
 
 // MARK: - ImageCache
 
-/// Per-export decode cache: each asset's full-resolution `CGImage` is decoded at
-/// most once (an asset reused across many pages was previously re-decoded every
-/// draw). EXIF orientation is applied by ImageIO via the thumbnail-with-transform
-/// path, which is correct for all eight orientations — including the mirrored
-/// ones that a hand-rolled affine transform got wrong.
+/// Per-export decode cache: each asset is decoded at most once per size (an
+/// asset reused across many pages was previously re-decoded every draw). EXIF
+/// orientation is applied by ImageIO via the thumbnail-with-transform path,
+/// which is correct for all eight orientations — including the mirrored ones
+/// that a hand-rolled affine transform got wrong.
 final class ImageCache {
-    private var images: [String: CGImage] = [:]
+    /// Decoded images by asset key, then by long-edge pixel size.
+    private var images: [String: [Int: CGImage]] = [:]
 
-    /// Returns the orientation-corrected, full-resolution image for `key`,
-    /// decoding and caching it on first request.
+    /// Returns the orientation-corrected image for `key` with a long edge of
+    /// `maxPixelSize`, decoding and caching it on first request.
     ///
-    /// - Parameter maxPixelSize: the image's largest pixel dimension; used so the
-    ///   ImageIO "thumbnail" is produced at full resolution. `0` (unknown) falls
-    ///   back to a plain decode without orientation correction.
+    /// - Parameter maxPixelSize: the long edge to decode at (the image's largest
+    ///   dimension for full resolution). `0` (unknown) falls back to a plain
+    ///   full-size decode without orientation correction.
     func orientedImage(forKey key: String, data: Data, maxPixelSize: Int) -> CGImage? {
-        if let cached = images[key] { return cached }
+        if let cached = images[key]?[maxPixelSize] { return cached }
         guard let src = CGImageSourceCreateWithData(data as CFData, nil) else { return nil }
 
         let image: CGImage?
@@ -867,11 +893,11 @@ final class ImageCache {
             image = CGImageSourceCreateImageAtIndex(src, 0, nil)
         }
 
-        if let image { images[key] = image }
+        if let image { images[key, default: [:]][maxPixelSize] = image }
         return image
     }
 
-    /// Drops a decoded image once no later page needs it.
+    /// Drops every decoded size of an image once no later page needs it.
     func evict(_ key: String) {
         images[key] = nil
     }
