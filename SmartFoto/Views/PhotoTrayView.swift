@@ -336,9 +336,10 @@ struct AssetThumbnailView: View {
     var isUsed: Bool = false
     var dragPayload: String = ""
 
+    /// Served from the shared cache, so scrolling and re-renders don't decode
+    /// the thumbnail again each time.
     var thumbnail: NSImage? {
-        guard let data = document.pendingThumbnailData[asset.thumbnailRelativePath] else { return nil }
-        return NSImage(data: data)
+        AssetImageProvider.shared.image(for: asset, in: document)
     }
 
     var body: some View {

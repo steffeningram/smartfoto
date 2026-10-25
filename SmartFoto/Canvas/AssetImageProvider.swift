@@ -1,5 +1,6 @@
 import AppKit
 import Foundation
+import ImageIO
 
 // MARK: - AssetImageProvider
 
@@ -9,7 +10,8 @@ import Foundation
 /// 1. **In-memory cache** – avoids repeated decompression of the same data.
 /// 2. **`document.pendingThumbnailData`** – freshly imported assets whose data
 ///    has not yet been flushed to the package (thumbnail preferred for canvas display).
-/// 3. **`document.pendingAssetData`** – full-resolution data for the same session.
+/// 3. **`document.pendingAssetData`** – full-resolution data, downsampled to
+///    thumbnail size (only when an asset has no thumbnail).
 ///
 /// The document reloads `pendingThumbnailData`/`pendingAssetData` from the package
 /// on open (`SmartFotoDocument.init(configuration:)`), so images survive save/reopen.
@@ -57,11 +59,12 @@ final class AssetImageProvider {
             }
         }
 
-        // Fall back to full-resolution pending data.
+        // No thumbnail: downsample the full-resolution data to thumbnail size.
+        // Decoding (and caching) the full photo cost ~96 MB per 24 MP image.
         if let fullData = document.pendingAssetData[asset.relativePath] {
             let key = cacheKey(projectID: projectID, assetID: asset.id, fingerprint: fullData.count)
             if let cached = cache.object(forKey: key) { return cached }
-            if let image = NSImage(data: fullData) {
+            if let image = Self.downsampledImage(from: fullData) {
                 cache.setObject(image, forKey: key)
                 return image
             }
@@ -76,6 +79,23 @@ final class AssetImageProvider {
     }
 
     // MARK: - Private
+
+    /// Long edge for images decoded from full-resolution data: twice the import
+    /// thumbnail size, enough for a canvas frame on a Retina display.
+    private static let fallbackMaxPixelSize = AssetImporter.thumbnailMaxDimension * 2
+
+    /// Decodes `data` straight to a small, orientation-corrected image without
+    /// ever materialising the full-resolution bitmap.
+    private static func downsampledImage(from data: Data) -> NSImage? {
+        guard let source = CGImageSourceCreateWithData(data as CFData, nil) else { return nil }
+        let options: [CFString: Any] = [
+            kCGImageSourceCreateThumbnailFromImageAlways: true,
+            kCGImageSourceCreateThumbnailWithTransform: true,
+            kCGImageSourceThumbnailMaxPixelSize: fallbackMaxPixelSize
+        ]
+        guard let cg = CGImageSourceCreateThumbnailAtIndex(source, 0, options as CFDictionary) else { return nil }
+        return NSImage(cgImage: cg, size: NSSize(width: cg.width, height: cg.height))
+    }
 
     private func cacheKey(projectID: UUID, assetID: UUID, fingerprint: Int) -> NSString {
         "\(projectID.uuidString):\(assetID.uuidString):\(fingerprint)" as NSString
