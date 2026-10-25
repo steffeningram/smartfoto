@@ -162,16 +162,15 @@ enum ExportPreflight {
         trimHeightInches: Double,
         pageIndex: Int? = nil
     ) -> [PreflightIssue] {
-        guard let template = LayoutTemplate.template(for: page.templateID) else { return [] }
         var issues: [PreflightIssue] = []
 
         for frame in page.frames {
             guard let assetID = frame.assetID,
                   let asset = assetMap[assetID] else { continue }
 
-            // Map slot index to the normalized frame rect from the template.
-            guard frame.slotIndex < template.frameRects.count else { continue }
-            let normRect = template.frameRects[frame.slotIndex].cgRect
+            // Map slot index to the page's normalized frame rect (custom rects on
+            // procedural pages, else the template's).
+            guard let normRect = page.normalizedSlotRect(frame.slotIndex) else { continue }
 
             // Physical frame size in inches.
             let frameWidthInches  = normRect.width  * trimWidthInches
@@ -261,19 +260,20 @@ enum ExportPreflight {
 
         // Check photo frames that are NOT full-bleed.
         // A full-bleed frame is defined as one whose normalized rect equals [0,1]×[0,1].
-        guard let template = LayoutTemplate.template(for: page.templateID) else { return issues }
         for frame in page.frames {
             // Only warn about frames that actually contain a photo — an empty
             // slot has no content that could be clipped by the trim.
             guard frame.assetID != nil else { continue }
-            guard frame.slotIndex < template.frameRects.count else { continue }
-            let normRect = template.frameRects[frame.slotIndex].cgRect
+            guard let normRect = page.normalizedSlotRect(frame.slotIndex) else { continue }
             let isFullBleed = (normRect.minX <= 0.0 && normRect.minY <= 0.0 &&
                                normRect.maxX >= 1.0 && normRect.maxY >= 1.0)
             if !isFullBleed && !safeRect.contains(normRect) {
                 issues.append(PreflightIssue(
                     severity: .warning,
-                    message: "A photo frame in template \"\(page.templateID)\" is outside the safe-margin area"
+                    message: "A photo frame is outside the safe-margin area",
+                    kind: .safeMargin,
+                    pageIndex: pageIndex,
+                    assetID: frame.assetID
                 ))
             }
         }

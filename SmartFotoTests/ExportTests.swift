@@ -246,6 +246,22 @@ final class ExportPreflightTests: XCTestCase {
         XCTAssertLessThan(zoomedDPI!, 300.0)
     }
 
+    func testLowDPIOnProceduralPage_producesWarning() {
+        // Auto-built 5+ photo pages use custom rects and a non-template id; the
+        // DPI check must still see their frames.
+        let asset = Asset(originalFileName: "small.jpg", relativePath: "small.jpg",
+                          thumbnailRelativePath: "small_thumb.jpg",
+                          pixelWidth: 200, pixelHeight: 200)
+        let page = Page(templateID: "procedural.justified.1",
+                        frames: [PhotoFrame(slotIndex: 0, assetID: asset.id)],
+                        customFrameRects: [CodableCGRect(CGRect(x: 0, y: 0, width: 1, height: 1))])
+        let issues = ExportPreflight.checkImageDPI(
+            page: page, assetMap: [asset.id: asset],
+            trimWidthInches: 8.0, trimHeightInches: 10.0
+        )
+        XCTAssertEqual(issues.count, 1)
+    }
+
     // MARK: - 3. Safe-margin preflight
 
     func testTextOutsideSafeMargin_producesWarning() {
