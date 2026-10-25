@@ -12,6 +12,9 @@ struct AutoBuildSuggestion {
     let selected: [UUID]
     /// Photos excluded, with a human-readable reason.
     let dropped: [DroppedPhoto]
+    /// Assets whose analysis was missing or outdated and was re-run during this
+    /// build. Applying the suggestion writes them back so it happens only once.
+    var refreshedAssets: [Asset] = []
 }
 
 /// A photo Auto Build left out, and why.
@@ -64,28 +67,36 @@ final class AutoBuildService {
             let featurePrint: [Float]?
         }
         var analyzed: [Analyzed] = []
-        // INVARIANT: consume analysis persisted at import (qualityScore /
-        // featurePrint / focalPoint). Only fall back to analyzer.analyze for
-        // assets missing it (legacy projects); never re-analyze already-analyzed
-        // photos — Auto Build must not be a second per-photo Vision pass.
+        var refreshed: [Asset] = []
+        // INVARIANT: consume analysis persisted at import. Only assets whose
+        // analysis is missing or older than `PhotoAnalyzer.analysisVersion` are
+        // analysed here (from the thumbnail), and the result is returned for
+        // the caller to persist — so each photo is re-analysed at most once,
+        // never on every build.
         for asset in assets {
-            // Prefer the score + feature print persisted at import time. If
-            // absent (e.g. an older project), analyse the thumbnail now. If
-            // neither is possible, still include the asset with a neutral score
-            // so it is NEVER silently dropped — every imported photo ends up
-            // either placed or explicitly listed as skipped.
-            if let score = asset.qualityScore {
-                analyzed.append(Analyzed(asset: asset, score: score, featurePrint: asset.featurePrint))
-            } else if let data = thumbnails[asset.thumbnailRelativePath],
-                      let cg = Self.cgImage(from: data) {
+            // If neither persisted analysis nor a thumbnail is available, still
+            // include the asset with a neutral score so it is NEVER silently
+            // dropped — every imported photo ends up either placed or
+            // explicitly listed as skipped.
+            if asset.needsAnalysis,
+               let data = thumbnails[asset.thumbnailRelativePath],
+               let cg = Self.cgImage(from: data) {
                 let out = analyzer.analyze(cgImage: cg,
                                            pixelWidth: asset.pixelWidth,
                                            pixelHeight: asset.pixelHeight)
-                analyzed.append(Analyzed(asset: asset,
-                                         score: PhotoScoring.composite(out.metrics),
-                                         featurePrint: PhotoAnalyzer.featureVector(out.featurePrint)))
+                var updated = asset
+                updated.qualityScore = PhotoScoring.composite(out.metrics)
+                updated.featurePrint = PhotoAnalyzer.featureVector(out.featurePrint)
+                updated.focalPoint = out.focalPoint
+                updated.aestheticScore = out.metrics.aesthetic
+                updated.faceQuality = out.metrics.faceQuality
+                updated.analysisVersion = PhotoAnalyzer.analysisVersion
+                refreshed.append(updated)
+                analyzed.append(Analyzed(asset: updated, score: updated.qualityScore!,
+                                         featurePrint: updated.featurePrint))
             } else {
-                analyzed.append(Analyzed(asset: asset, score: 0.5, featurePrint: nil))
+                analyzed.append(Analyzed(asset: asset, score: asset.qualityScore ?? 0.5,
+                                         featurePrint: asset.featurePrint))
             }
         }
 
@@ -95,6 +106,7 @@ final class AutoBuildService {
         let dedupe = DuplicateGrouper.dedupe(
             count: analyzed.count,
             score: { analyzed[$0].score },
+            tiebreak: { analyzed[$0].asset.faceQuality ?? 0 },
             distance: { PhotoAnalyzer.vectorDistance(analyzed[$0].featurePrint, analyzed[$1].featurePrint) },
             threshold: options.duplicateDistanceThreshold
         )
@@ -136,7 +148,8 @@ final class AutoBuildService {
             }
         }
 
-        return AutoBuildSuggestion(plannedSpreads: spreads, selected: selected, dropped: dropped)
+        return AutoBuildSuggestion(plannedSpreads: spreads, selected: selected, dropped: dropped,
+                                   refreshedAssets: refreshed)
     }
 
     /// Builds the scene list per the chosen sort order. `.date` groups photos into

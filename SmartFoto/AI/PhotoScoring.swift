@@ -20,6 +20,19 @@ enum PhotoScoring {
         // Resolution adequacy: ramps to full credit by ~8 MP.
         let resolution = clamp(m.megapixels / 8.0)
 
+        // Vision's aesthetics model (macOS 15+) tells a soft-focus detail shot
+        // from a blurred mistake, which Laplacian sharpness on a thumbnail
+        // can't; when present it carries the most weight. It is a ranking
+        // signal: the other terms keep an ordinary photo above the quality gate.
+        if let aesthetic = m.aesthetic {
+            let score = 0.45 * clamp((aesthetic + 1) / 2)
+                      + 0.20 * sharpness
+                      + 0.15 * faceSignal
+                      + 0.10 * focus
+                      + 0.10 * resolution
+            return clamp(score)
+        }
+
         let score = 0.45 * sharpness
                   + 0.25 * faceSignal
                   + 0.15 * focus

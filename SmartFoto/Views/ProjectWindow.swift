@@ -536,6 +536,11 @@ struct ProjectWindow: View {
     private func applyAutoBuild(_ suggestion: AutoBuildSuggestion) {
         editor.perform("Auto Build") {
             document.project.spreads = suggestion.plannedSpreads
+            for refreshed in suggestion.refreshedAssets {
+                if let i = document.project.assets.firstIndex(where: { $0.id == refreshed.id }) {
+                    document.project.assets[i] = refreshed
+                }
+            }
         }
         autoBuildSuggestion = nil
     }

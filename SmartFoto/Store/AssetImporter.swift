@@ -143,21 +143,13 @@ enum AssetImporter {
             // caller). The score + feature print are persisted on the asset so
             // Auto Build needs no re-analysis. Run on the thumbnail when present
             // (fast, sufficient for scoring); fall back to the original bytes.
-            var qualityScore: Double? = nil
-            var featurePrint: [Float]? = nil
-            var focalPoint: CGPoint? = nil
-            if let analyzer {
-                let result = analyzer.analyzeForImport(
-                    imageData: thumbData_ ?? data,
-                    pixelWidth: pixelWidth,
-                    pixelHeight: pixelHeight
-                )
-                qualityScore = result.score
-                featurePrint = result.featurePrint
-                focalPoint = result.focalPoint
-            }
+            let analysis = analyzer?.analyzeForImport(
+                imageData: thumbData_ ?? data,
+                pixelWidth: pixelWidth,
+                pixelHeight: pixelHeight
+            )
 
-            let asset = Asset(
+            var asset = Asset(
                 id: assetID,
                 originalFileName: fileName,
                 relativePath: assetFileName,
@@ -165,11 +157,16 @@ enum AssetImporter {
                 pixelWidth: pixelWidth,
                 pixelHeight: pixelHeight,
                 captureDate: captureDate,
-                qualityScore: qualityScore,
-                featurePrint: featurePrint,
-                focalPoint: focalPoint,
+                qualityScore: analysis?.score,
+                featurePrint: analysis?.featurePrint,
+                focalPoint: analysis?.focalPoint,
                 contentHash: contentHash
             )
+            if let analysis {
+                asset.aestheticScore = analysis.aestheticScore
+                asset.faceQuality = analysis.faceQuality
+                asset.analysisVersion = PhotoAnalyzer.analysisVersion
+            }
 
             seenHashes.insert(contentHash)
             assets.append(asset)

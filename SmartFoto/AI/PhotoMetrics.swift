@@ -15,6 +15,10 @@ struct PhotoMetrics: Equatable {
     var saliencyCoverage: Double
     /// Image resolution in megapixels (NOT normalised — raw MP).
     var megapixels: Double
+    /// Vision's aesthetics rating, −1…1 (macOS 15+); `nil` when unavailable.
+    var aesthetic: Double? = nil
+    /// Area-weighted face capture quality, 0…1; `nil` when there are no faces.
+    var faceQuality: Double? = nil
 
     static let zero = PhotoMetrics(
         sharpness: 0, faceCount: 0, faceAreaFraction: 0,
