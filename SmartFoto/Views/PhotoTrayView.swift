@@ -19,6 +19,10 @@ struct PhotoTrayView: View {
     /// drags the whole selection, so several can be dropped onto a page at once.
     @State private var selection: Set<UUID> = []
 
+    /// How the tray orders its thumbnails (display only — the document's asset
+    /// order is untouched). Remembered across launches.
+    @AppStorage("photoTraySortOrder") private var sortOrder: TraySortOrder = .importOrder
+
     /// True while a placed photo is dragged over the tray (removal target).
     @State private var isRemoveTargeted = false
 
@@ -45,6 +49,11 @@ struct PhotoTrayView: View {
         return ids
     }
 
+    /// The project's assets in the tray's current sort order.
+    private var displayedAssets: [Asset] {
+        sortOrder.sorted(document.project.assets)
+    }
+
     private let columns = [
         GridItem(.adaptive(minimum: 72, maximum: 120), spacing: 8)
     ]
@@ -58,6 +67,21 @@ struct PhotoTrayView: View {
                 Text("Photos")
                     .font(.headline)
                 Spacer()
+                Menu {
+                    Picker("Sort By", selection: $sortOrder) {
+                        ForEach(TraySortOrder.allCases) { order in
+                            Text(order.title).tag(order)
+                        }
+                    }
+                    .pickerStyle(.inline)
+                } label: {
+                    Label("Sort", systemImage: "arrow.up.arrow.down")
+                        .labelStyle(.iconOnly)
+                }
+                .menuStyle(.borderlessButton)
+                .fixedSize()
+                .help("Sort photos")
+                .disabled(document.project.assets.isEmpty)
                 Button {
                     isImporting = true
                 } label: {
@@ -143,7 +167,7 @@ struct PhotoTrayView: View {
             }
             ScrollView {
                 LazyVGrid(columns: columns, spacing: 8) {
-                    ForEach(document.project.assets) { asset in
+                    ForEach(displayedAssets) { asset in
                         AssetThumbnailView(
                             asset: asset,
                             document: $document,
@@ -175,7 +199,10 @@ struct PhotoTrayView: View {
     /// whole selection so dropping places them all at once.
     private func dragPayload(for asset: Asset) -> String {
         if selection.contains(asset.id) && selection.count > 1 {
-            return PhotoDragItem.tray(Array(selection)).encoded
+            // `selection` is unordered; carry the photos in tray order so they
+            // land on the page in the order the user sees them.
+            let ordered = displayedAssets.map(\.id).filter { selection.contains($0) }
+            return PhotoDragItem.tray(ordered).encoded
         }
         return PhotoDragItem.tray([asset.id]).encoded
     }
@@ -247,6 +274,55 @@ struct PhotoTrayView: View {
                 }
             }
         }
+    }
+}
+
+// MARK: - TraySortOrder
+
+/// Display order for the photo tray.
+enum TraySortOrder: String, CaseIterable, Identifiable {
+    case importOrder, name, date, quality
+
+    var id: String { rawValue }
+
+    var title: String {
+        switch self {
+        case .importOrder: return "Import Order"
+        case .name:        return "Name"
+        case .date:        return "Capture Date"
+        case .quality:     return "Quality"
+        }
+    }
+
+    /// Returns `assets` in this order. Name ties and undated photos fall back to
+    /// import order; undated photos sort after dated ones; unscored photos sort last.
+    func sorted(_ assets: [Asset]) -> [Asset] {
+        let indexed = Array(assets.enumerated())
+        let result: [(offset: Int, element: Asset)]
+        switch self {
+        case .importOrder:
+            return assets
+        case .name:
+            result = indexed.sorted {
+                let c = $0.element.originalFileName.localizedStandardCompare($1.element.originalFileName)
+                return c == .orderedSame ? $0.offset < $1.offset : c == .orderedAscending
+            }
+        case .date:
+            result = indexed.sorted {
+                switch ($0.element.captureDate, $1.element.captureDate) {
+                case let (a?, b?) where a != b: return a < b
+                case (.some, nil):              return true
+                case (nil, .some):              return false
+                default:                        return $0.offset < $1.offset
+                }
+            }
+        case .quality:
+            result = indexed.sorted {
+                let a = $0.element.qualityScore ?? -1, b = $1.element.qualityScore ?? -1
+                return a == b ? $0.offset < $1.offset : a > b
+            }
+        }
+        return result.map(\.element)
     }
 }
 
