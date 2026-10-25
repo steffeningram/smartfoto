@@ -213,6 +213,22 @@ final class AutoLayoutPlannerTests: XCTestCase {
         XCTAssertEqual(placed, 40)
     }
 
+    func testPlanKeepsSceneOrderAcrossPages() {
+        // One photo per page: the page sequence must follow the scene's order
+        // (the chosen book order), not be re-ranked by score.
+        let ordered = [0.1, 0.9, 0.3, 0.7].map { ScoredAsset(assetID: UUID(), captureDate: nil, score: $0) }
+        var opts = AutoLayoutOptions.default
+        opts.allowedPageSizes = [1]
+        opts.targetPageCount = 4
+        opts.minInteriorSpreads = 0
+        let spreads = AutoLayoutPlanner.plan(scenes: [ordered], coverSpread: .makeCover(),
+                                             options: opts, pageAspect: 0.8)
+        let placedOrder = spreads.filter { !$0.isCover }
+            .flatMap { [$0.leftPage, $0.rightPage] }
+            .flatMap { $0.frames.compactMap { $0.assetID } }
+        XCTAssertEqual(placedOrder, ordered.map(\.assetID))
+    }
+
     func testPlanNilTargetKeepsLegacyVariedBehavior() {
         let scene = (0..<12).map { i in
             ScoredAsset(assetID: UUID(),

@@ -31,8 +31,8 @@ enum AutoLayoutPlanner {
         var remaining = photoCount
         var pages: [Int] = []
 
-        // Lead a substantial scene with a single hero page (the scene's best
-        // photo, since photos are ranked before chunking).
+        // Lead a substantial scene with a single hero page (the scene's first
+        // photo in book order).
         if photoCount >= 3 {
             pages.append(1)
             remaining -= 1
@@ -177,28 +177,32 @@ enum AutoLayoutPlanner {
         let totalPhotos = nonEmpty.reduce(0) { $0 + $1.count }
 
         for (sceneIndex, scene) in nonEmpty.enumerated() {
-            let ranked = scene.sorted { $0.score > $1.score }
+            // Chunk in the scene's given order — it already reflects the chosen
+            // book order (chronological, by name, or by quality). Re-ranking by
+            // score here would discard that order; `makePage` ranks only within
+            // a page to pick which photo gets the largest slot.
+            let ordered = scene
 
             let pageSizes: [Int]
             if let target = options.targetPageCount, totalPhotos > 0 {
                 // Allocate this scene a share of the target proportional to its size.
-                let share = Double(target) * Double(ranked.count) / Double(totalPhotos)
+                let share = Double(target) * Double(ordered.count) / Double(totalPhotos)
                 let scenePages = max(1, Int(share.rounded()))
-                pageSizes = distribute(photoCount: ranked.count,
+                pageSizes = distribute(photoCount: ordered.count,
                                        pageCount: scenePages,
                                        allowedSizes: options.allowedPageSizes)
             } else {
-                pageSizes = pageSizesForScene(photoCount: ranked.count,
+                pageSizes = pageSizesForScene(photoCount: ordered.count,
                                               maxPerPage: options.maxPhotosPerPage,
                                               seed: sceneIndex)
             }
 
-            // Slice the ranked scene into per-page chunks.
+            // Slice the scene, in book order, into per-page chunks.
             var cursor = 0
             var pages: [Page] = []
             for size in pageSizes {
-                let end = min(cursor + size, ranked.count)
-                let chunk = Array(ranked[cursor..<end])
+                let end = min(cursor + size, ordered.count)
+                let chunk = Array(ordered[cursor..<end])
                 if !chunk.isEmpty { pages.append(makePage(from: chunk, pageAspect: pageAspect)) }
                 cursor = end
             }
