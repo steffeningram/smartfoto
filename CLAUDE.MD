@@ -9,12 +9,27 @@
 
 ## Build, Test & Run
 
-> ⚠️ Xcode 26.5 is installed at `/Applications/Xcode.app`, but `xcode-select -p`
-> points at `/Library/Developer/CommandLineTools`. So **bare `xcodebuild` fails**
-> (`tool 'xcodebuild' requires Xcode…`). Always prefix Xcode tools with
-> `DEVELOPER_DIR=/Applications/Xcode.app/Contents/Developer` — no sudo needed.
+Xcode 27.1 is at `/Applications/Xcode.app` and `xcode-select -p` points at it, so
+plain `xcodebuild`/`xcrun` work (no `DEVELOPER_DIR=` prefix needed). XcodeGen is
+installed via Homebrew (`brew install xcodegen` if missing). `SmartFoto.xcodeproj` is
+generated and gitignored — run `xcodegen generate` if it doesn't exist.
 
-**Fast iterate (preferred for quick app changes)** — compile with `swiftc` into a
+**Xcode MCP (preferred for build / test / run)** — the `xcode` MCP server drives the
+real Xcode. Open the project once per session, then pass the returned
+`workspaceIdentifier` to the other tools:
+- `XcodeOpenWorkspace` with `/Users/steffeningram/Development/smartfoto/SmartFoto.xcodeproj`
+- `BuildProject` — build; errors come back structured.
+- `RunSomeTests` — run specific tests (fast; preferred while iterating).
+  `RunAllTests` — full suite (198+ tests, ~1 min); its response lists up to 100
+  results, so read `summary`/`counts` rather than the result list.
+- `RunProject` → `GetConsoleOutput` → `StopProject` — launch the Debug build, read
+  its logs, stop it. The Debug app lives under
+  `~/Library/Developer/Xcode/DerivedData/SmartFoto-*/Build/Products/Debug/SmartFoto.app`;
+  open a document in it with `open -a <that .app> <file.smartfoto>`.
+- After `xcodegen generate` (new files), Xcode reloads the project automatically;
+  if a tool reports a stale project, call `XcodeOpenWorkspace` again.
+
+**Fast iterate (no Xcode needed)** — compile with `swiftc` into a
 hand-assembled `.app` bundle, then `open` it:
 ```bash
 SDK=$(xcrun --sdk macosx --show-sdk-path)
@@ -25,12 +40,12 @@ cp SmartFoto/Resources/BlurbSizes.json "$APP/Contents/Resources/"
 codesign --force --deep --sign - "$APP" && pkill -f SmartFoto.app; open "$APP"
 ```
 
-**Run XCTest** (when you actually need the test suite): regenerate the project, then
-run tests via the DEVELOPER_DIR prefix.
+**Run XCTest from the shell** (alternative to the MCP; best for full-suite runs and
+CI-style logs):
 ```bash
 xcodegen generate   # regenerates SmartFoto.xcodeproj (gitignored)
-DEVELOPER_DIR=/Applications/Xcode.app/Contents/Developer \
-  xcodebuild -project SmartFoto.xcodeproj -scheme SmartFoto test
+xcodebuild -project SmartFoto.xcodeproj -scheme SmartFoto -destination 'platform=macOS' test
+# narrow: append -only-testing:SmartFotoTests/<ClassName>
 ```
 
 **TDD notes:**
@@ -43,6 +58,20 @@ DEVELOPER_DIR=/Applications/Xcode.app/Contents/Developer \
   named com.apple…"` / `Unable to get synchronousRemoteObjectProxy` / `re-register
   with Process Instance Registry`. This is a flaky simulator/test-host connection,
   NOT a real failure — just re-run (passes within 1–3 tries). Don't change code.
+
+## Measuring memory
+Measure, don't guess — use the app's own code paths and the system tools:
+- `footprint <pid>` — the app's physical footprint (what Activity Monitor shows).
+- `vmmap --summary <pid>` — by region; `mapped file` = memory-mapped photos
+  (clean, evictable, not in the footprint); `MALLOC_LARGE` = heap buffers.
+- `heap <pid>` / `heap --addresses=all <pid>` — live allocations by size.
+- `leaks --outputGraph=g.memgraph <pid>` then `leaks --traceTree=<addr> g.memgraph`
+  — who holds a block. Run the process with `MallocStackLogging=1` and use
+  `malloc_history <pid> <addr>` for the allocation backtrace.
+- In code: `proc_pid_rusage(getpid(), RUSAGE_INFO_V4, …)` → `ri_phys_footprint` /
+  `ri_lifetime_max_phys_footprint` for in-process peak checks.
+- Synthetic test photos must be noise (`arc4random_buf`), not solid colour —
+  solid images compress to almost nothing and hide size-dependent problems.
 
 ## Inspecting the running UI
 Use `screencapture -x /tmp/foo.png` (full screen, or `-R x,y,w,h` for a region),
