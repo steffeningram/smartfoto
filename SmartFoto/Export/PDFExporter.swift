@@ -130,21 +130,36 @@ enum PDFExporter {
         // Decode each image at most once across the whole export.
         let cache = ImageCache()
 
+        // Free each decoded image after the last page that draws it. Keeping
+        // every full-res bitmap until the end grew export memory by the decoded
+        // size of every photo in the book (~96 MB per 24 MP photo).
+        var lastPageUsing: [String: Int] = [:]
+        for (i, page) in pages.enumerated() {
+            for frame in page.frames {
+                if let id = frame.assetID, let asset = assetMap[id] {
+                    lastPageUsing[asset.relativePath] = i
+                }
+            }
+        }
+
         // Render each page.
         for (i, page) in pages.enumerated() {
-            try drawPage(
-                page,
-                context: ctx,
-                document: document,
-                assetMap: assetMap,
-                cache: cache,
-                trimW: trimW,
-                trimH: trimH,
-                bleedPt: bleedPt,
-                pageW: pageW,
-                pageH: pageH,
-                colorSpace: srgb
-            )
+            try autoreleasepool {
+                try drawPage(
+                    page,
+                    context: ctx,
+                    document: document,
+                    assetMap: assetMap,
+                    cache: cache,
+                    trimW: trimW,
+                    trimH: trimH,
+                    bleedPt: bleedPt,
+                    pageW: pageW,
+                    pageH: pageH,
+                    colorSpace: srgb
+                )
+            }
+            for (key, last) in lastPageUsing where last == i { cache.evict(key) }
             progress?(i + 1, pages.count)
         }
 
@@ -854,5 +869,10 @@ final class ImageCache {
 
         if let image { images[key] = image }
         return image
+    }
+
+    /// Drops a decoded image once no later page needs it.
+    func evict(_ key: String) {
+        images[key] = nil
     }
 }
