@@ -11,7 +11,15 @@ struct AutoBuildSuggestion {
     /// Asset IDs kept and placed, in placement order.
     let selected: [UUID]
     /// Photos excluded, with a human-readable reason.
-    let dropped: [(assetID: UUID, reason: String)]
+    let dropped: [DroppedPhoto]
+}
+
+/// A photo Auto Build left out, and why.
+struct DroppedPhoto: Equatable {
+    let assetID: UUID
+    let reason: String
+    /// For a duplicate: the kept photo it repeats.
+    var duplicateOf: UUID? = nil
 }
 
 /// Orchestrates the on-device auto-build pipeline: load thumbnails → analyze
@@ -81,7 +89,7 @@ final class AutoBuildService {
             }
         }
 
-        var dropped: [(assetID: UUID, reason: String)] = []
+        var dropped: [DroppedPhoto] = []
 
         // De-duplicate (keep best per burst).
         let dedupe = DuplicateGrouper.dedupe(
@@ -91,7 +99,10 @@ final class AutoBuildService {
             threshold: options.duplicateDistanceThreshold
         )
         for d in dedupe.dropped {
-            dropped.append((analyzed[d.index].asset.id, "Duplicate of a better shot"))
+            let kept = analyzed[d.keptRepresentative].asset
+            dropped.append(DroppedPhoto(assetID: analyzed[d.index].asset.id,
+                                        reason: "Similar to \(kept.originalFileName), which scored higher",
+                                        duplicateOf: kept.id))
         }
 
         // Quality gate on the kept set.
@@ -99,7 +110,8 @@ final class AutoBuildService {
         for idx in dedupe.kept {
             let a = analyzed[idx]
             if a.score < options.minQualityScore {
-                dropped.append((a.asset.id, String(format: "Low quality (%.0f%%)", a.score * 100)))
+                dropped.append(DroppedPhoto(assetID: a.asset.id,
+                                            reason: String(format: "Low quality (%.0f%%)", a.score * 100)))
             } else {
                 keepers.append(a)
             }

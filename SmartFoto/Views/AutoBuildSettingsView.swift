@@ -12,12 +12,13 @@ struct AutoBuildSettingsView: View {
 
     @State private var allowedSizes: Set<Int> = [1, 2, 3, 4]
     @State private var targetPages: Double = 20
-    @State private var duplicateThreshold: Double = 0.35
+    @State private var duplicates: DuplicateSensitivity = .default
     @State private var sortOrder: BookSortOrder = .date
 
-    // Live de-dup preview.
+    // Live de-dup preview: pairs are measured once (off-main) when the sheet
+    // opens; switching levels only re-groups them.
+    @State private var candidatePairs: [DuplicateGrouper.Pair]?
     @State private var keptCount: Int = 0
-    @State private var previewTask: Task<Void, Never>?
 
     private var sortedAllowed: [Int] { allowedSizes.sorted() }
 
@@ -51,9 +52,11 @@ struct AutoBuildSettingsView: View {
 
             // Duplicate sensitivity (live)
             VStack(alignment: .leading, spacing: 6) {
-                Text("Duplicate sensitivity").font(.headline)
-                Slider(value: $duplicateThreshold, in: 0.1...0.6)
-                Text("Keeps \(keptCount) of \(assets.count) photos")
+                Text("Skip duplicates").font(.headline)
+                Picker("Skip duplicates", selection: $duplicates) {
+                    ForEach(DuplicateSensitivity.allCases, id: \.self) { Text($0.title).tag($0) }
+                }.pickerStyle(.segmented).labelsHidden()
+                Text("\(duplicates.explanation) Keeps \(candidatePairs == nil ? "…" : "\(keptCount)") of \(assets.count) photos.")
                     .font(.caption).foregroundStyle(.secondary)
             }
 
@@ -83,36 +86,42 @@ struct AutoBuildSettingsView: View {
         .onAppear {
             targetPages = Double(min(200, max(20, AutoLayoutPlanner.suggestedPageCount(
                 photoCount: assets.count, allowedSizes: sortedAllowed))))
-            recomputeKept()
+            measurePairs()
         }
-        .onChange(of: duplicateThreshold) { _, _ in recomputeKept() }
+        .onChange(of: duplicates) { _, _ in recomputeKept() }
     }
 
     private func makeOptions() -> AutoLayoutOptions {
         var o = AutoLayoutOptions.default
         o.allowedPageSizes = sortedAllowed
         o.targetPageCount = Int(targetPages)
-        o.duplicateDistanceThreshold = Float(duplicateThreshold)
+        o.duplicateDistanceThreshold = duplicates.threshold
         o.sortOrder = sortOrder
         return o
     }
 
-    /// Recompute kept-photo count off-main (debounced) from persisted prints.
-    private func recomputeKept() {
-        previewTask?.cancel()
+    /// Measures every pair of persisted feature prints once, off-main, keeping
+    /// those close enough to matter at the loosest level.
+    private func measurePairs() {
         let prints = assets.map { $0.featurePrint }
-        let scores = assets.map { $0.qualityScore ?? 0.5 }
-        let count = assets.count
-        let threshold = Float(duplicateThreshold)
-        previewTask = Task.detached(priority: .userInitiated) {
-            try? await Task.sleep(nanoseconds: 120_000_000) // 120ms debounce
-            if Task.isCancelled { return }
-            let kept = DuplicateGrouper.keptCount(
-                count: count,
-                score: { scores[$0] },
+        let maxThreshold = DuplicateSensitivity.allCases.map(\.threshold).max() ?? 0
+        Task.detached(priority: .userInitiated) {
+            let pairs = DuplicateGrouper.candidatePairs(
+                count: prints.count,
                 distance: { PhotoAnalyzer.vectorDistance(prints[$0], prints[$1]) },
-                threshold: threshold)
-            await MainActor.run { self.keptCount = kept }
+                below: maxThreshold)
+            await MainActor.run {
+                candidatePairs = pairs
+                recomputeKept()
+            }
         }
+    }
+
+    /// Re-groups the measured pairs at the chosen level (cheap: no distances).
+    private func recomputeKept() {
+        guard let pairs = candidatePairs else { return }
+        let scores = assets.map { $0.qualityScore ?? 0.5 }
+        keptCount = DuplicateGrouper.dedupe(count: assets.count, score: { scores[$0] },
+                                            pairs: pairs, threshold: duplicates.threshold).kept.count
     }
 }

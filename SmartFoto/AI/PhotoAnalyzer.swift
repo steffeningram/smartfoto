@@ -2,6 +2,7 @@ import Foundation
 import CoreGraphics
 import ImageIO
 import Vision
+import Accelerate
 
 /// On-device photo analysis. Turns a `CGImage` into `PhotoMetrics` (sharpness,
 /// faces, saliency, megapixels) plus a `VNFeaturePrintObservation` used later
@@ -101,12 +102,7 @@ struct PhotoAnalyzer {
     /// either vector is missing or their lengths differ, so such items never merge.
     static func vectorDistance(_ a: [Float]?, _ b: [Float]?) -> Float {
         guard let a, let b, a.count == b.count, !a.isEmpty else { return .greatestFiniteMagnitude }
-        var sum: Float = 0
-        for i in a.indices {
-            let delta = a[i] - b[i]
-            sum += delta * delta
-        }
-        return sum.squareRoot()
+        return vDSP.distanceSquared(a, b).squareRoot()
     }
 
     /// Convenience for the importer: decodes image bytes and returns the
