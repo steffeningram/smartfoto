@@ -46,4 +46,21 @@ final class AutoBuildServiceTests: XCTestCase {
         XCTAssertTrue(suggestion.dropped.contains { $0.assetID == assets[0].id },
                       "the low-quality photo is listed, not silently lost")
     }
+
+    func test_forcedIncludesBypassDuplicateAndQualityChecks() async {
+        var a = asset("a.jpg", version: PhotoAnalyzer.analysisVersion, score: 0.8)
+        var b = asset("b.jpg", version: PhotoAnalyzer.analysisVersion, score: 0.6)
+        a.featurePrint = [1, 0]
+        b.featurePrint = [1, 0.1]  // a near-duplicate of a
+        let poor = asset("poor.jpg", version: PhotoAnalyzer.analysisVersion, score: 0.05)
+        let doc = document([a, b, poor])
+
+        let first = await AutoBuildService().buildSuggestion(for: doc)
+        XCTAssertEqual(Set(first.dropped.map(\.assetID)), [b.id, poor.id])
+        XCTAssertEqual(first.dropped.first { $0.assetID == b.id }?.duplicateOf, a.id)
+
+        let second = await AutoBuildService().buildSuggestion(for: doc, forcedIncludes: [b.id, poor.id])
+        XCTAssertTrue(second.dropped.isEmpty)
+        XCTAssertEqual(Set(second.selected), [a.id, b.id, poor.id])
+    }
 }

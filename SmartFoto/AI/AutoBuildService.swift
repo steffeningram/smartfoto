@@ -34,9 +34,12 @@ final class AutoBuildService {
     /// Runs the full pipeline for `document` and returns a reviewable suggestion.
     /// Heavy work runs off the main thread; `BookProject`/`Asset`/`Data` are all
     /// value types, so the snapshot is safe to hand to the background task.
+    /// `forcedIncludes` are photos the user chose to keep from a previous
+    /// review: they bypass duplicate skipping and the quality gate.
     func buildSuggestion(
         for document: SmartFotoDocument,
-        options: AutoLayoutOptions = .default
+        options: AutoLayoutOptions = .default,
+        forcedIncludes: Set<UUID> = []
     ) async -> AutoBuildSuggestion {
         let assets = document.project.assets
         let thumbs = document.pendingThumbnailData
@@ -47,6 +50,7 @@ final class AutoBuildService {
         return await Task.detached(priority: .userInitiated) {
             Self.runPipeline(assets: assets, thumbnails: thumbs,
                              coverSpread: coverSpread, options: options,
+                             forcedIncludes: forcedIncludes,
                              pageAspect: pageAspect, analyzer: PhotoAnalyzer())
         }.value
     }
@@ -58,6 +62,7 @@ final class AutoBuildService {
         thumbnails: [String: Data],
         coverSpread: Spread,
         options: AutoLayoutOptions,
+        forcedIncludes: Set<UUID>,
         pageAspect: Double,
         analyzer: PhotoAnalyzer
     ) -> AutoBuildSuggestion {
@@ -110,7 +115,12 @@ final class AutoBuildService {
             distance: { PhotoAnalyzer.vectorDistance(analyzed[$0].featurePrint, analyzed[$1].featurePrint) },
             threshold: options.duplicateDistanceThreshold
         )
+        var survivors = dedupe.kept
         for d in dedupe.dropped {
+            if forcedIncludes.contains(analyzed[d.index].asset.id) {
+                survivors.append(d.index)
+                continue
+            }
             let kept = analyzed[d.keptRepresentative].asset
             dropped.append(DroppedPhoto(assetID: analyzed[d.index].asset.id,
                                         reason: "Similar to \(kept.originalFileName), which scored higher",
@@ -119,9 +129,9 @@ final class AutoBuildService {
 
         // Quality gate on the kept set.
         var keepers: [Analyzed] = []
-        for idx in dedupe.kept {
+        for idx in survivors.sorted() {
             let a = analyzed[idx]
-            if a.score < options.minQualityScore {
+            if a.score < options.minQualityScore, !forcedIncludes.contains(a.asset.id) {
                 dropped.append(DroppedPhoto(assetID: a.asset.id,
                                             reason: String(format: "Low quality (%.0f%%)", a.score * 100)))
             } else {

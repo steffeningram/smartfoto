@@ -1,18 +1,20 @@
 import SwiftUI
 
-/// Reviewable summary of an auto-build run. Lists how many photos were kept and
-/// dropped (with reasons + thumbnails) and how many spreads will be generated,
-/// then lets the user apply or cancel. Mirrors the structure of `SoftProofView`.
+/// Reviewable summary of an auto-build run: the planned spreads, how many
+/// photos were placed, and every skipped photo with its reason — a skipped
+/// duplicate shows the photo it repeats. Ticking "Include" on skipped photos
+/// keeps them: Build Book then re-plans with them (no new analysis).
 struct AutoBuildSuggestionView: View {
 
     let suggestion: AutoBuildSuggestion
     @Binding var document: SmartFotoDocument
-    let onApply: () -> Void
+    /// Called with the skipped photos the user chose to include (may be empty).
+    let onApply: (Set<UUID>) -> Void
     let onCancel: () -> Void
 
-    private var interiorSpreadCount: Int {
-        suggestion.plannedSpreads.filter { !$0.isCover }.count
-    }
+    @State private var included: Set<UUID> = []
+
+    private var interiorSpreads: [Spread] { suggestion.plannedSpreads.filter { !$0.isCover } }
 
     var body: some View {
         VStack(spacing: 0) {
@@ -27,13 +29,20 @@ struct AutoBuildSuggestionView: View {
             ScrollView {
                 VStack(alignment: .leading, spacing: 16) {
                     summary
+                    spreadStrip
 
                     if !suggestion.dropped.isEmpty {
-                        Text("Skipped \(suggestion.dropped.count) photo\(suggestion.dropped.count == 1 ? "" : "s")")
-                            .font(.subheadline.bold())
-                        ForEach(Array(suggestion.dropped.enumerated()), id: \.offset) { _, item in
-                            droppedRow(assetID: item.assetID, reason: item.reason)
+                        HStack {
+                            Text("Skipped \(suggestion.dropped.count) photo\(suggestion.dropped.count == 1 ? "" : "s")")
+                                .font(.subheadline.bold())
+                            Spacer()
+                            Button(included.count == suggestion.dropped.count ? "Include None" : "Include All") {
+                                included = included.count == suggestion.dropped.count
+                                    ? [] : Set(suggestion.dropped.map(\.assetID))
+                            }
+                            .buttonStyle(.link)
                         }
+                        ForEach(suggestion.dropped, id: \.assetID) { droppedRow($0) }
                     }
                 }
                 .padding(12)
@@ -44,21 +53,52 @@ struct AutoBuildSuggestionView: View {
                 Button("Cancel", role: .cancel) { onCancel() }
                     .keyboardShortcut(.cancelAction)
                 Spacer()
-                Button("Build Book") { onApply() }
+                if !included.isEmpty {
+                    Text("+\(included.count) included")
+                        .font(.caption).foregroundStyle(.secondary)
+                }
+                Button("Build Book") { onApply(included) }
                     .keyboardShortcut(.defaultAction)
                     .buttonStyle(.borderedProminent)
             }
             .padding(12)
         }
-        .frame(width: 460, height: 520)
+        .frame(width: 520, height: 600)
     }
 
     private var summary: some View {
         HStack(spacing: 24) {
             stat(value: "\(suggestion.selected.count)", label: "Photos placed")
-            stat(value: "\(interiorSpreadCount)", label: "Spreads")
-            stat(value: "\(suggestion.dropped.count)", label: "Skipped")
+            stat(value: "\(interiorSpreads.count * 2)", label: "Pages")
+            stat(value: "\(suggestion.dropped.count - included.count)", label: "Skipped")
         }
+    }
+
+    /// The planned book (cover first), small enough to scan at a glance.
+    private var spreadStrip: some View {
+        ScrollView(.horizontal) {
+            LazyHStack(spacing: 8) {
+                ForEach(suggestion.plannedSpreads) { spread in
+                    HStack(spacing: 1) {
+                        preview(spread.leftPage)
+                        preview(spread.rightPage)
+                    }
+                    .overlay(RoundedRectangle(cornerRadius: 2).stroke(Color.secondary.opacity(0.3)))
+                }
+            }
+            .padding(.vertical, 2)
+        }
+        .frame(height: 74)
+    }
+
+    private func preview(_ page: Page) -> some View {
+        PagePreviewView(page: page, assets: document.project.assets, document: document)
+            .frame(width: pageWidth(height: 70), height: 70)
+    }
+
+    private func pageWidth(height: CGFloat) -> CGFloat {
+        let trim = document.project.spec.trimSize
+        return trim.height > 0 ? height * trim.width / trim.height : height
     }
 
     private func stat(value: String, label: String) -> some View {
@@ -69,14 +109,33 @@ struct AutoBuildSuggestionView: View {
     }
 
     @ViewBuilder
-    private func droppedRow(assetID: UUID, reason: String) -> some View {
+    private func droppedRow(_ item: DroppedPhoto) -> some View {
         HStack(spacing: 10) {
-            thumbnail(for: assetID)
+            Toggle("Include", isOn: Binding(
+                get: { included.contains(item.assetID) },
+                set: { if $0 { included.insert(item.assetID) } else { included.remove(item.assetID) } }
+            ))
+            .labelsHidden()
+            .help("Include this photo in the book")
+            thumbnail(for: item.assetID)
                 .frame(width: 44, height: 44)
                 .clipShape(RoundedRectangle(cornerRadius: 4))
+            if let keptID = item.duplicateOf {
+                Image(systemName: "equal")
+                    .font(.caption).foregroundStyle(.secondary)
+                    .help("Similar to the photo that was kept")
+                thumbnail(for: keptID)
+                    .frame(width: 44, height: 44)
+                    .clipShape(RoundedRectangle(cornerRadius: 4))
+                    .overlay(alignment: .bottomTrailing) {
+                        Image(systemName: "checkmark.circle.fill")
+                            .font(.caption2).foregroundStyle(.white, .green)
+                            .padding(2)
+                    }
+            }
             VStack(alignment: .leading, spacing: 2) {
-                Text(fileName(for: assetID)).font(.caption).lineLimit(1)
-                Text(reason).font(.caption2).foregroundStyle(.secondary)
+                Text(fileName(for: item.assetID)).font(.caption).lineLimit(1)
+                Text(item.reason).font(.caption2).foregroundStyle(.secondary).lineLimit(2)
             }
             Spacer()
         }
@@ -85,8 +144,7 @@ struct AutoBuildSuggestionView: View {
     @ViewBuilder
     private func thumbnail(for assetID: UUID) -> some View {
         if let asset = document.project.assets.first(where: { $0.id == assetID }),
-           let data = document.pendingThumbnailData[asset.thumbnailRelativePath],
-           let img = NSImage(data: data) {
+           let img = AssetImageProvider.shared.image(for: asset, in: document) {
             Image(nsImage: img).resizable().scaledToFill()
         } else {
             Rectangle().fill(Color.secondary.opacity(0.2))
