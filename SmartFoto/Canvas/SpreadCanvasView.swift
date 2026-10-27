@@ -145,7 +145,8 @@ struct SpreadCanvasView: View {
             var frame = binding.wrappedValue
             frame.assetID = id
             let page = isLeft ? spread.leftPage : spread.rightPage
-            let slotRect = page.normalizedSlotRect(frame.slotIndex) ?? CGRect(x: 0, y: 0, width: 1, height: 1)
+            let slotRect = page.normalizedSlotRect(frame.slotIndex, spacing: document.project.spacing)
+                ?? CGRect(x: 0, y: 0, width: 1, height: 1)
             frame.transform = smartTransform(assetID: id, slotRect: slotRect)
             binding.wrappedValue = frame
         }
@@ -198,7 +199,8 @@ struct SpreadCanvasView: View {
                 if newIDs.contains(item.id) {
                     // Newly added photos get a focal-point-aware crop; existing photos
                     // keep the crop the user already set.
-                    let rect = template.frameRects[safe: frames[i].slotIndex]?.cgRect
+                    let rect = template.frameRects[safe: frames[i].slotIndex]
+                        .map { document.project.spacing.respaced($0.cgRect) }
                         ?? CGRect(x: 0, y: 0, width: 1, height: 1)
                     frames[i].transform = smartTransform(assetID: item.id, slotRect: rect)
                 } else {
@@ -243,7 +245,7 @@ struct SpreadCanvasView: View {
 
         var hitIndex: Int?
         for (i, f) in page.frames.enumerated() {
-            let normRect = page.normalizedSlotRect(f.slotIndex)
+            let normRect = page.normalizedSlotRect(f.slotIndex, spacing: document.project.spacing)
                 ?? CGRect(x: 0, y: 0, width: 1, height: 1)
             if CanvasGeometry.frame(for: normRect, in: bounds).contains(location) {
                 hitIndex = i
@@ -307,7 +309,7 @@ struct SpreadCanvasView: View {
 
             // Photo frames
             ForEach(Array(page.frames.enumerated()), id: \.element.id) { fi, frame in
-                let normRect = page.normalizedSlotRect(frame.slotIndex)
+                let normRect = page.normalizedSlotRect(frame.slotIndex, spacing: document.project.spacing)
                     ?? CGRect(x: 0, y: 0, width: 1, height: 1)
                 let frameRect = CanvasGeometry.frame(for: normRect, in: pageDrawingBounds)
 

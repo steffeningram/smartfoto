@@ -58,7 +58,7 @@ enum AutoLayoutPlanner {
     /// `avoiding` (usually the previous page's template) is passed on to the
     /// template choice so equally good layouts take turns.
     static func makePage(from photos: [ScoredAsset], pageAspect: Double,
-                         avoiding avoidID: String? = nil) -> Page {
+                         avoiding avoidID: String? = nil, spacing: PageSpacing = .normal) -> Page {
         guard !photos.isEmpty else { return Page.makeBlank() }
         let ranked = photos.sorted { $0.score > $1.score }
         let n = ranked.count
@@ -76,8 +76,13 @@ enum AutoLayoutPlanner {
             slotRects = JustifiedRowsLayout.slots(aspects: ranked.map { $0.imageAspect }, pageAspect: pageAspect)
             templateID = "procedural.justified.\(n)"
         } else {
-            return makePage(from: Array(ranked.prefix(16)), pageAspect: pageAspect, avoiding: avoidID)
+            return makePage(from: Array(ranked.prefix(16)), pageAspect: pageAspect,
+                            avoiding: avoidID, spacing: spacing)
         }
+
+        // Slots as drawn with the book's spacing (stored rects stay at normal
+        // spacing; see `PageSpacing`), so crops are computed for the real shape.
+        let drawnRects = slotRects.map(spacing.respaced)
 
         // 2. Assign photos to slots: best photo → largest slot; remaining slots
         //    (area-desc) take the best aspect-fit remaining photo.
@@ -91,7 +96,7 @@ enum AutoLayoutPlanner {
         }
         for slot in slotOrder.dropFirst() {
             guard !remainingPhotos.isEmpty else { break }
-            let slotA = PhotoOrientation.slotAspect(slotRects[slot], pageAspect: pageAspect)
+            let slotA = PhotoOrientation.slotAspect(drawnRects[slot], pageAspect: pageAspect)
             let pick = remainingPhotos.min {
                 abs(ranked[$0].imageAspect - slotA) < abs(ranked[$1].imageAspect - slotA)
             }!
@@ -111,7 +116,7 @@ enum AutoLayoutPlanner {
         for slot in slotRects.indices {
             guard let pIdx = assignment[slot] else { continue }
             let photo = ranked[pIdx]
-            let slotA = PhotoOrientation.slotAspect(slotRects[slot], pageAspect: pageAspect)
+            let slotA = PhotoOrientation.slotAspect(drawnRects[slot], pageAspect: pageAspect)
             let t = SmartCrop.transform(focalPoint: photo.focalPoint,
                                         imageAspect: photo.imageAspect, slotAspect: slotA)
             if let fi = page.frames.firstIndex(where: { $0.slotIndex == slot }) {
@@ -408,7 +413,8 @@ enum AutoLayoutPlanner {
                 let chunk = Array(scene[cursor..<end])
                 if !chunk.isEmpty {
                     pages.append(makePage(from: chunk, pageAspect: pageAspect,
-                                          avoiding: pages.last?.templateID))
+                                          avoiding: pages.last?.templateID,
+                                          spacing: options.pageSpacing))
                 }
                 cursor = end
             }
@@ -431,7 +437,7 @@ enum AutoLayoutPlanner {
            let best = coverPhoto(from: nonEmpty.flatMap { $0 }, pageAspect: pageAspect) {
             // Front cover = the cover spread's right page. Keep its identity and
             // background; take the planned single-photo layout and crop.
-            let planned = makePage(from: [best], pageAspect: pageAspect)
+            let planned = makePage(from: [best], pageAspect: pageAspect, spacing: options.pageSpacing)
             cover.rightPage.templateID = planned.templateID
             cover.rightPage.frames = planned.frames
             cover.rightPage.customFrameRects = planned.customFrameRects

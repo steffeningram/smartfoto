@@ -46,10 +46,13 @@ final class AutoBuildService {
         let coverSpread = document.project.spreads.first { $0.isCover } ?? .makeCover()
         let trim = document.project.spec.trimSize
         let pageAspect = trim.height > 0 ? Double(trim.width / trim.height) : 1.0
+        var planOptions = options
+        planOptions.pageSpacing = document.project.spacing
+        let finalOptions = planOptions
 
         return await Task.detached(priority: .userInitiated) {
             Self.runPipeline(assets: assets, thumbnails: thumbs,
-                             coverSpread: coverSpread, options: options,
+                             coverSpread: coverSpread, options: finalOptions,
                              forcedIncludes: forcedIncludes,
                              pageAspect: pageAspect, analyzer: PhotoAnalyzer())
         }.value

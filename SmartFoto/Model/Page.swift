@@ -42,15 +42,17 @@ struct Page: Codable, Identifiable {
         self.customFrameRects = customFrameRects
     }
 
-    /// The normalized rect for a slot: custom rects (procedural pages) take
-    /// precedence, otherwise the built-in template's rect. `nil` if out of range.
-    func normalizedSlotRect(_ slotIndex: Int) -> CGRect? {
+    /// The normalized rect for a slot, with the book's `spacing`: custom rects
+    /// (procedural pages) take precedence, otherwise the built-in template's
+    /// rect. `nil` if out of range. `spacing` has no default on purpose — the
+    /// canvas, previews, preflight and export must all pass the book's.
+    func normalizedSlotRect(_ slotIndex: Int, spacing: PageSpacing) -> CGRect? {
         if let custom = customFrameRects, slotIndex >= 0, slotIndex < custom.count {
-            return custom[slotIndex].cgRect
+            return spacing.respaced(custom[slotIndex].cgRect)
         }
         guard let t = LayoutTemplate.template(for: templateID),
               slotIndex >= 0, slotIndex < t.frameRects.count else { return nil }
-        return t.frameRects[slotIndex].cgRect
+        return spacing.respaced(t.frameRects[slotIndex].cgRect)
     }
 
     // MARK: - Factory

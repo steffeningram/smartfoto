@@ -117,6 +117,7 @@ enum ExportPreflight {
                     assetMap: assetMap,
                     trimWidthInches: trimW,
                     trimHeightInches: trimH,
+                    spacing: project.spacing,
                     pageIndex: pageNumber
                 )
                 issues += checkSafeMarginViolations(
@@ -126,6 +127,7 @@ enum ExportPreflight {
                         trimWidthInches: trimW,
                         trimHeightInches: trimH
                     ),
+                    spacing: project.spacing,
                     pageIndex: pageNumber
                 )
             }
@@ -160,6 +162,7 @@ enum ExportPreflight {
         assetMap: [UUID: Asset],
         trimWidthInches: Double,
         trimHeightInches: Double,
+        spacing: PageSpacing = .normal,
         pageIndex: Int? = nil
     ) -> [PreflightIssue] {
         var issues: [PreflightIssue] = []
@@ -170,7 +173,7 @@ enum ExportPreflight {
 
             // Map slot index to the page's normalized frame rect (custom rects on
             // procedural pages, else the template's).
-            guard let normRect = page.normalizedSlotRect(frame.slotIndex) else { continue }
+            guard let normRect = page.normalizedSlotRect(frame.slotIndex, spacing: spacing) else { continue }
 
             // Physical frame size in inches.
             let frameWidthInches  = normRect.width  * trimWidthInches
@@ -240,6 +243,7 @@ enum ExportPreflight {
     static func checkSafeMarginViolations(
         page: Page,
         safeMarginNormalized: SafeMarginNormalized,
+        spacing: PageSpacing = .normal,
         pageIndex: Int? = nil
     ) -> [PreflightIssue] {
         var issues: [PreflightIssue] = []
@@ -264,7 +268,7 @@ enum ExportPreflight {
             // Only warn about frames that actually contain a photo — an empty
             // slot has no content that could be clipped by the trim.
             guard frame.assetID != nil else { continue }
-            guard let normRect = page.normalizedSlotRect(frame.slotIndex) else { continue }
+            guard let normRect = page.normalizedSlotRect(frame.slotIndex, spacing: spacing) else { continue }
             let isFullBleed = (normRect.minX <= 0.0 && normRect.minY <= 0.0 &&
                                normRect.maxX >= 1.0 && normRect.maxY >= 1.0)
             if !isFullBleed && !safeRect.contains(normRect) {

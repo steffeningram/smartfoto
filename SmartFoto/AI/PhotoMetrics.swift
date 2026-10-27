@@ -84,6 +84,8 @@ struct AutoLayoutOptions: Equatable {
     var heroPages: Bool = true
     /// Put the best photo on the front cover when the cover is empty.
     var fillCover: Bool = true
+    /// The book's page spacing, so smart crops fit the slots as drawn.
+    var pageSpacing: PageSpacing = .normal
 
     /// Largest allowed page size; never below 1. Derived from `allowedPageSizes`.
     var maxPhotosPerPage: Int { allowedPageSizes.max() ?? 1 }

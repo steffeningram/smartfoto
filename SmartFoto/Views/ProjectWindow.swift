@@ -416,7 +416,7 @@ struct ProjectWindow: View {
             : document.project.spreads[idx].rightPage
         guard loc.index < page.frames.count else { return nil }
         let slot = page.frames[loc.index].slotIndex
-        guard let r = page.normalizedSlotRect(slot) else { return nil }
+        guard let r = page.normalizedSlotRect(slot, spacing: document.project.spacing) else { return nil }
         let trim = document.project.spec.trimSize
         let w = r.width  * trim.width
         let h = r.height * trim.height
@@ -458,7 +458,7 @@ struct ProjectWindow: View {
             : document.project.spreads[idx].rightPage
         guard loc.index < page.frames.count else { return nil }
         let slot = page.frames[loc.index].slotIndex
-        guard let r = page.normalizedSlotRect(slot) else { return nil }
+        guard let r = page.normalizedSlotRect(slot, spacing: document.project.spacing) else { return nil }
         let trim = document.project.spec.trimSize
         return ExportPreflight.effectiveDPI(
             frame: frame,

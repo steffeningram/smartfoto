@@ -19,6 +19,12 @@ struct BookProject: Codable, Identifiable {
     /// The Auto Build settings last used for this book; `nil` until the
     /// first Auto Build (and in documents saved before this existed).
     var autoBuildSettings: AutoBuildPreferences? = nil
+    /// White space around and between photos on every page; `nil` (older
+    /// books) means `.normal`.
+    var pageSpacing: PageSpacing? = nil
+
+    /// The book's page spacing.
+    var spacing: PageSpacing { pageSpacing ?? .normal }
 
     // MARK: - Initialiser
 
