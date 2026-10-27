@@ -134,8 +134,12 @@ struct AutoBuildSuggestionView: View {
                     }
             }
             VStack(alignment: .leading, spacing: 2) {
-                Text(fileName(for: item.assetID)).font(.caption).lineLimit(1)
-                Text(item.reason).font(.caption2).foregroundStyle(.secondary).lineLimit(2)
+                // Camera file names share long prefixes; keep their distinct ends.
+                Text(fileName(for: item.assetID)).font(.caption)
+                    .lineLimit(1).truncationMode(.middle)
+                Text(item.reason).font(.caption2).foregroundStyle(.secondary)
+                    .lineLimit(1).truncationMode(.middle)
+                    .help(item.reason)
             }
             Spacer()
         }

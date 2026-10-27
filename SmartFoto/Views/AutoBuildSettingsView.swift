@@ -36,7 +36,7 @@ struct AutoBuildSettingsView: View {
         let fits = AutoLayoutPlanner.feasiblePageRange(sceneSizes: scenes.map(\.count),
                                                        allowedSizes: prefs.allowedPageSizes)
         let lower = max(BookSpec.minPages, evenUp(fits.lowerBound))
-        let upper = max(lower, min(spec.maxPages() / 2 * 2, evenUp(fits.upperBound)))
+        let upper = max(lower, min(spec.maxPages(), fits.upperBound) / 2 * 2)
         return lower...upper
     }
 
