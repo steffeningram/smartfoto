@@ -79,6 +79,17 @@ Measure, don't guess — use the app's own code paths and the system tools:
 - Synthetic test photos must be noise (`arc4random_buf`), not solid colour —
   solid images compress to almost nothing and hide size-dependent problems.
 
+## Calibrating AI features on real photos
+Tune duplicate thresholds, scores and the planner on real photos, not synthetic ones:
+- `~/Downloads/Highlights` — 593 wedding JPGs with real bursts (the duplicate examples).
+- `~/Pictures/Lesley and John/Output/Web`, `~/Pictures/Aida 2022`, `~/Pictures/Schwarzwald April 2022`
+  — consumer sets.
+- To run the app's own code on them, compile a scratch `main.swift` with every app source except
+  the `@main` file: `swiftc -O main.swift $(find SmartFoto -name '*.swift' | grep -v "$(grep -rl '^@main' SmartFoto)")`.
+- Judge results by eye: build contact sheets (CGContext → PNG) and Read them.
+- To see a sheet with real data, add a temporary `#Preview` that loads a test `.smartfoto`
+  package and use the Xcode MCP's `RenderPreview`. Remove it before committing.
+
 ## Inspecting the running UI
 Use `screencapture -x /tmp/foo.png` (full screen, or `-R x,y,w,h` for a region),
 then Read the PNG. **Avoid** `osascript`/System Events window queries to drive or
