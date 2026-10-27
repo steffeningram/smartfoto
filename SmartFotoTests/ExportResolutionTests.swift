@@ -134,4 +134,44 @@ final class ExportResolutionTests: XCTestCase {
         let expected = (3000 - src.minX) / src.width * media.width
         XCTAssertEqual(Double(try XCTUnwrap(firstBlue)), Double(expected), accuracy: 2)
     }
+
+    func test_export_placesPhotosWithTheBookSpacing() throws {
+        // Airy spacing must move the photo on the printed page exactly as on
+        // the canvas: its left edge sits at bleed + the airy margin.
+        var doc = SmartFotoDocument()
+        doc.project = BookProject.new(spec: BookSpec(blurbSizeID: "standard-portrait-8x10",
+                                                     coverType: .softcover, paperType: .standard))
+        doc.project.pageSpacing = .airy
+        let photo = asset(6000, 4000)
+        doc.project.assets = [photo]
+        doc.pendingAssetData[photo.relativePath] = splitColorJPEG()
+        var page = Page.makeBlank(templateID: LayoutTemplate.twoUpVerticalID)
+        page.frames[0].assetID = photo.id
+        doc.project.spreads[1].leftPage = page
+
+        let url = FileManager.default.temporaryDirectory
+            .appendingPathComponent("ExportSpacingTests-\(UUID().uuidString).pdf")
+        defer { try? FileManager.default.removeItem(at: url) }
+        try PDFExporter.export(document: doc, to: url)
+        let pdfPage = try XCTUnwrap(CGPDFDocument(url as CFURL)?.page(at: 1))
+        let media = pdfPage.getBoxRect(.mediaBox)
+
+        let w = Int(media.width), h = Int(media.height)
+        let ctx = CGContext(data: nil, width: w, height: h, bitsPerComponent: 8, bytesPerRow: w * 4,
+                            space: CGColorSpaceCreateDeviceRGB(),
+                            bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue)!
+        ctx.setFillColor(CGColor(red: 1, green: 1, blue: 1, alpha: 1))
+        ctx.fill(CGRect(x: 0, y: 0, width: w, height: h))
+        ctx.drawPDFPage(pdfPage)
+        let pixels = ctx.data!.bindMemory(to: UInt8.self, capacity: w * h * 4)
+        let row = h / 2
+        let firstPhoto = (0..<w).first { x in
+            let p = (row * w + x) * 4
+            return pixels[p + 1] < 128  // red or blue, not white
+        }
+
+        let trimW = Double(doc.project.spec.trimSize.width) * 72
+        let expected = doc.project.spec.bleed * 72 + PageSpacing.airy.margin * trimW
+        XCTAssertEqual(Double(try XCTUnwrap(firstPhoto)), expected, accuracy: 2)
+    }
 }

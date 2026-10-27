@@ -328,10 +328,14 @@ struct LayoutTemplate: Codable, Identifiable {
     /// Orientation-aware template choice: among templates whose slot count equals
     /// `orientations.count`, pick the one whose slot orientations (on a page of
     /// `pageAspect`) best match the page's photo orientations. Ties fall back to
-    /// the count-default template for stability.
+    /// the count-default template for stability. When `avoiding` names one of
+    /// the best-matching templates (e.g. the previous page's), another equally
+    /// good one is preferred, so a run of similar pages isn't one layout over
+    /// and over; a worse fit is never chosen for variety.
     static func template(forPhotoCount count: Int,
                          orientations: [PhotoOrientation],
-                         pageAspect: Double) -> LayoutTemplate {
+                         pageAspect: Double,
+                         avoiding avoidID: String? = nil) -> LayoutTemplate {
         let slots = max(1, count)
         let candidates = builtIn.filter { $0.slotCount == slots }
         guard candidates.count > 1 else { return template(forPhotoCount: slots) }
@@ -342,10 +346,12 @@ struct LayoutTemplate: Codable, Identifiable {
                 .sorted { $0.rank < $1.rank }
             return zip(want, have).reduce(0) { $0 + ($1.0 == $1.1 ? 1 : 0) }
         }
-        let best = candidates.max { score($0) < score($1) }
         let def = template(forPhotoCount: slots)
-        if let best, score(best) > score(def) { return best }
-        return def
+        let bestScore = candidates.map(score).max() ?? 0
+        // Best fits, the count default first when it is one of them.
+        let ties = candidates.filter { score($0) == bestScore }
+        let best = ties.filter { $0.id == def.id } + ties.filter { $0.id != def.id }
+        return best.first { $0.id != avoidID } ?? best.first ?? def
     }
 
     /// Returns the next/previous template among those whose slot count matches the

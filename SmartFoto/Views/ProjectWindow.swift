@@ -92,6 +92,10 @@ struct ProjectWindow: View {
     /// True while the Auto Build settings sheet is shown.
     @State private var showAutoBuildSettings: Bool = false
 
+    /// The settings of the build under review; saved to the document when the
+    /// suggestion is applied.
+    @State private var autoBuildPreferences: AutoBuildPreferences?
+
     // MARK: - Init
 
     init(document: Binding<SmartFotoDocument>) {
@@ -174,9 +178,12 @@ struct ProjectWindow: View {
         .sheet(isPresented: $showAutoBuildSettings) {
             AutoBuildSettingsView(
                 assets: document.project.assets,
-                onBuild: { options in
+                spec: document.project.spec,
+                initial: document.project.autoBuildSettings,
+                onBuild: { prefs in
                     showAutoBuildSettings = false
-                    runAutoBuild(options: options)
+                    autoBuildPreferences = prefs
+                    runAutoBuild(options: prefs.options())
                 },
                 onCancel: { showAutoBuildSettings = false }
             )
@@ -189,7 +196,7 @@ struct ProjectWindow: View {
                 AutoBuildSuggestionView(
                     suggestion: suggestion,
                     document: $document,
-                    onApply: { applyAutoBuild(suggestion) },
+                    onApply: { included in applyAutoBuild(suggestion, including: included) },
                     onCancel: { autoBuildSuggestion = nil }
                 )
             }
@@ -409,7 +416,7 @@ struct ProjectWindow: View {
             : document.project.spreads[idx].rightPage
         guard loc.index < page.frames.count else { return nil }
         let slot = page.frames[loc.index].slotIndex
-        guard let r = page.normalizedSlotRect(slot) else { return nil }
+        guard let r = page.normalizedSlotRect(slot, spacing: document.project.spacing) else { return nil }
         let trim = document.project.spec.trimSize
         let w = r.width  * trim.width
         let h = r.height * trim.height
@@ -451,7 +458,7 @@ struct ProjectWindow: View {
             : document.project.spreads[idx].rightPage
         guard loc.index < page.frames.count else { return nil }
         let slot = page.frames[loc.index].slotIndex
-        guard let r = page.normalizedSlotRect(slot) else { return nil }
+        guard let r = page.normalizedSlotRect(slot, spacing: document.project.spacing) else { return nil }
         let trim = document.project.spec.trimSize
         return ExportPreflight.effectiveDPI(
             frame: frame,
@@ -531,11 +538,39 @@ struct ProjectWindow: View {
         }
     }
 
+    /// Applies the reviewed suggestion. Photos the user chose to include are
+    /// added by re-planning with them (reusing this run's analysis), then the
+    /// result is applied directly.
+    private func applyAutoBuild(_ suggestion: AutoBuildSuggestion, including included: Set<UUID>) {
+        guard !included.isEmpty else { return applyAutoBuild(suggestion) }
+        autoBuildSuggestion = nil
+        isAutoBuilding = true
+        var snapshot = document
+        merge(suggestion.refreshedAssets, into: &snapshot.project)
+        let options = (autoBuildPreferences ?? AutoBuildPreferences()).options()
+        Task {
+            var replanned = await AutoBuildService().buildSuggestion(for: snapshot, options: options,
+                                                                     forcedIncludes: included)
+            replanned.refreshedAssets = suggestion.refreshedAssets + replanned.refreshedAssets
+            isAutoBuilding = false
+            applyAutoBuild(replanned)
+        }
+    }
+
+    /// Writes re-analysed assets back by id.
+    private func merge(_ refreshed: [Asset], into project: inout BookProject) {
+        for asset in refreshed {
+            if let i = project.assets.firstIndex(where: { $0.id == asset.id }) { project.assets[i] = asset }
+        }
+    }
+
     /// Replaces the document's spreads with the planned ones (cover preserved by
     /// the planner) and dismisses the review sheet.
     private func applyAutoBuild(_ suggestion: AutoBuildSuggestion) {
         editor.perform("Auto Build") {
             document.project.spreads = suggestion.plannedSpreads
+            if let autoBuildPreferences { document.project.autoBuildSettings = autoBuildPreferences }
+            merge(suggestion.refreshedAssets, into: &document.project)
         }
         autoBuildSuggestion = nil
     }

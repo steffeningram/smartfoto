@@ -15,6 +15,10 @@ struct PhotoMetrics: Equatable {
     var saliencyCoverage: Double
     /// Image resolution in megapixels (NOT normalised — raw MP).
     var megapixels: Double
+    /// Vision's aesthetics rating, −1…1 (macOS 15+); `nil` when unavailable.
+    var aesthetic: Double? = nil
+    /// Area-weighted face capture quality, 0…1; `nil` when there are no faces.
+    var faceQuality: Double? = nil
 
     static let zero = PhotoMetrics(
         sharpness: 0, faceCount: 0, faceAreaFraction: 0,
@@ -49,7 +53,7 @@ struct ScoredAsset: Equatable {
 }
 
 /// How the book's photos are ordered (and whether date-scene grouping applies).
-enum BookSortOrder: String, CaseIterable, Equatable {
+enum BookSortOrder: String, CaseIterable, Equatable, Codable {
     case date    // chronological scene grouping (capture date)
     case name    // flat order by original file name
     case quality // flat order by descending quality score
@@ -75,6 +79,13 @@ struct AutoLayoutOptions: Equatable {
     /// Calibrated for the Euclidean (L2) distance between Vision's L2-normalized
     /// image feature prints; revisit if the feature-print format changes.
     var duplicateDistanceThreshold: Float = 0.35
+    /// Give standout photos (well above their scene's typical score) a page
+    /// of their own, when single-photo pages are allowed.
+    var heroPages: Bool = true
+    /// Put the best photo on the front cover when the cover is empty.
+    var fillCover: Bool = true
+    /// The book's page spacing, so smart crops fit the slots as drawn.
+    var pageSpacing: PageSpacing = .normal
 
     /// Largest allowed page size; never below 1. Derived from `allowedPageSizes`.
     var maxPhotosPerPage: Int { allowedPageSizes.max() ?? 1 }

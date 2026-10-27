@@ -8,8 +8,8 @@ final class PageSlotRectTests: XCTestCase {
         page.frames = [PhotoFrame(slotIndex: 0), PhotoFrame(slotIndex: 1)]
         page.customFrameRects = [CodableCGRect(CGRect(x: 0, y: 0, width: 0.5, height: 1)),
                                  CodableCGRect(CGRect(x: 0.5, y: 0, width: 0.5, height: 1))]
-        XCTAssertEqual(page.normalizedSlotRect(0), CGRect(x: 0, y: 0, width: 0.5, height: 1))
-        XCTAssertEqual(page.normalizedSlotRect(1), CGRect(x: 0.5, y: 0, width: 0.5, height: 1))
+        XCTAssertEqual(page.normalizedSlotRect(0, spacing: .normal), CGRect(x: 0, y: 0, width: 0.5, height: 1))
+        XCTAssertEqual(page.normalizedSlotRect(1, spacing: .normal), CGRect(x: 0.5, y: 0, width: 0.5, height: 1))
     }
 
     func testApplyTemplateClearsCustomRects() {
@@ -22,7 +22,7 @@ final class PageSlotRectTests: XCTestCase {
         let template = LayoutTemplate.template(for: LayoutTemplate.twoUpHorizontalID)!
         page.applyTemplate(template)
         XCTAssertNil(page.customFrameRects)
-        XCTAssertEqual(page.normalizedSlotRect(1), template.frameRects[1].cgRect)
+        XCTAssertEqual(page.normalizedSlotRect(1, spacing: .normal), template.frameRects[1].cgRect)
     }
 
     func testDuplicatedPageHasFreshIDsAndSameContent() {
@@ -42,9 +42,9 @@ final class PageSlotRectTests: XCTestCase {
 
     func testFallsBackToTemplateWhenNoCustomRects() {
         let page = Page.makeBlank(templateID: LayoutTemplate.fullBleedID)
-        XCTAssertEqual(page.normalizedSlotRect(0),
+        XCTAssertEqual(page.normalizedSlotRect(0, spacing: .normal),
                        LayoutTemplate.template(for: LayoutTemplate.fullBleedID)!.frameRects[0].cgRect)
-        XCTAssertNil(page.normalizedSlotRect(99))
+        XCTAssertNil(page.normalizedSlotRect(99, spacing: .normal))
     }
 
     func testPageWithoutCustomRectsRoundTripsNil() throws {

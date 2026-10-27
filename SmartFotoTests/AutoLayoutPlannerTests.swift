@@ -75,18 +75,20 @@ final class AutoLayoutPlannerTests: XCTestCase {
         XCTAssertGreaterThanOrEqual(spreads.count, 11)
     }
 
-    func testPlanKeepsScenesOnSeparateSpreads() {
+    func testPlanStartsEachSceneOnANewPageWithoutBlankPages() {
+        // Scenes never share a page, but a scene ending on a left page no
+        // longer leaves the facing page blank mid-book.
         var opts = AutoLayoutOptions.default
         opts.allowedPageSizes = [1, 2, 3, 4]
         opts.minInteriorSpreads = 0
+        let first = scene(2), second = scene(2)
         let spreads = AutoLayoutPlanner.plan(
-            scenes: [scene(2), scene(2)], coverSpread: .makeCover(), options: opts, pageAspect: 1.18
+            scenes: [first, second], coverSpread: .makeCover(), options: opts, pageAspect: 1.18
         )
         let interior = spreads.filter { !$0.isCover }
-        XCTAssertEqual(interior.count, 2)
-        XCTAssertEqual(interior[0].leftPage.photoCount, 2)
-        XCTAssertEqual(interior[0].rightPage.photoCount, 0)
-        XCTAssertEqual(interior[1].leftPage.photoCount, 2)
+        XCTAssertEqual(interior.count, 1)
+        XCTAssertEqual(Set(interior[0].leftPage.frames.compactMap(\.assetID)), Set(first.map(\.assetID)))
+        XCTAssertEqual(Set(interior[0].rightPage.frames.compactMap(\.assetID)), Set(second.map(\.assetID)))
     }
 
     func testPlanSplitsLargeSceneAcrossSpreads() {

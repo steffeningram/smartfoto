@@ -42,6 +42,25 @@ struct Asset: Codable, Identifiable {
     /// re-imports. Optional so documents saved before this field decode cleanly.
     var contentHash: String?
 
+    /// Vision's aesthetics rating (−1…1, macOS 15+), folded into `qualityScore`.
+    /// `nil` when unavailable (older macOS or older analysis).
+    var aestheticScore: Double?
+
+    /// Capture quality (0…1) of the faces in the photo, area-weighted — low when
+    /// eyes are closed or a face is blurred. Breaks ties within a burst.
+    /// `nil` when the photo has no faces or wasn't analysed for it.
+    var faceQuality: Double?
+
+    /// The `PhotoAnalyzer.analysisVersion` that produced the fields above.
+    /// `nil` for photos analysed before versioning (version 1).
+    var analysisVersion: Int?
+
+    /// True when the persisted analysis is missing or older than the current
+    /// analyser, so Auto Build should re-analyse the thumbnail (once).
+    var needsAnalysis: Bool {
+        qualityScore == nil || (analysisVersion ?? 1) < PhotoAnalyzer.analysisVersion
+    }
+
     // MARK: - Initialiser
 
     init(id: UUID = UUID(),

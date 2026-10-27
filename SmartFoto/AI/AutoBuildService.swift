@@ -11,7 +11,18 @@ struct AutoBuildSuggestion {
     /// Asset IDs kept and placed, in placement order.
     let selected: [UUID]
     /// Photos excluded, with a human-readable reason.
-    let dropped: [(assetID: UUID, reason: String)]
+    let dropped: [DroppedPhoto]
+    /// Assets whose analysis was missing or outdated and was re-run during this
+    /// build. Applying the suggestion writes them back so it happens only once.
+    var refreshedAssets: [Asset] = []
+}
+
+/// A photo Auto Build left out, and why.
+struct DroppedPhoto: Equatable {
+    let assetID: UUID
+    let reason: String
+    /// For a duplicate: the kept photo it repeats.
+    var duplicateOf: UUID? = nil
 }
 
 /// Orchestrates the on-device auto-build pipeline: load thumbnails → analyze
@@ -23,19 +34,26 @@ final class AutoBuildService {
     /// Runs the full pipeline for `document` and returns a reviewable suggestion.
     /// Heavy work runs off the main thread; `BookProject`/`Asset`/`Data` are all
     /// value types, so the snapshot is safe to hand to the background task.
+    /// `forcedIncludes` are photos the user chose to keep from a previous
+    /// review: they bypass duplicate skipping and the quality gate.
     func buildSuggestion(
         for document: SmartFotoDocument,
-        options: AutoLayoutOptions = .default
+        options: AutoLayoutOptions = .default,
+        forcedIncludes: Set<UUID> = []
     ) async -> AutoBuildSuggestion {
         let assets = document.project.assets
         let thumbs = document.pendingThumbnailData
         let coverSpread = document.project.spreads.first { $0.isCover } ?? .makeCover()
         let trim = document.project.spec.trimSize
         let pageAspect = trim.height > 0 ? Double(trim.width / trim.height) : 1.0
+        var planOptions = options
+        planOptions.pageSpacing = document.project.spacing
+        let finalOptions = planOptions
 
         return await Task.detached(priority: .userInitiated) {
             Self.runPipeline(assets: assets, thumbnails: thumbs,
-                             coverSpread: coverSpread, options: options,
+                             coverSpread: coverSpread, options: finalOptions,
+                             forcedIncludes: forcedIncludes,
                              pageAspect: pageAspect, analyzer: PhotoAnalyzer())
         }.value
     }
@@ -47,6 +65,7 @@ final class AutoBuildService {
         thumbnails: [String: Data],
         coverSpread: Spread,
         options: AutoLayoutOptions,
+        forcedIncludes: Set<UUID>,
         pageAspect: Double,
         analyzer: PhotoAnalyzer
     ) -> AutoBuildSuggestion {
@@ -56,50 +75,68 @@ final class AutoBuildService {
             let featurePrint: [Float]?
         }
         var analyzed: [Analyzed] = []
-        // INVARIANT: consume analysis persisted at import (qualityScore /
-        // featurePrint / focalPoint). Only fall back to analyzer.analyze for
-        // assets missing it (legacy projects); never re-analyze already-analyzed
-        // photos — Auto Build must not be a second per-photo Vision pass.
+        var refreshed: [Asset] = []
+        // INVARIANT: consume analysis persisted at import. Only assets whose
+        // analysis is missing or older than `PhotoAnalyzer.analysisVersion` are
+        // analysed here (from the thumbnail), and the result is returned for
+        // the caller to persist — so each photo is re-analysed at most once,
+        // never on every build.
         for asset in assets {
-            // Prefer the score + feature print persisted at import time. If
-            // absent (e.g. an older project), analyse the thumbnail now. If
-            // neither is possible, still include the asset with a neutral score
-            // so it is NEVER silently dropped — every imported photo ends up
-            // either placed or explicitly listed as skipped.
-            if let score = asset.qualityScore {
-                analyzed.append(Analyzed(asset: asset, score: score, featurePrint: asset.featurePrint))
-            } else if let data = thumbnails[asset.thumbnailRelativePath],
-                      let cg = Self.cgImage(from: data) {
+            // If neither persisted analysis nor a thumbnail is available, still
+            // include the asset with a neutral score so it is NEVER silently
+            // dropped — every imported photo ends up either placed or
+            // explicitly listed as skipped.
+            if asset.needsAnalysis,
+               let data = thumbnails[asset.thumbnailRelativePath],
+               let cg = Self.cgImage(from: data) {
                 let out = analyzer.analyze(cgImage: cg,
                                            pixelWidth: asset.pixelWidth,
                                            pixelHeight: asset.pixelHeight)
-                analyzed.append(Analyzed(asset: asset,
-                                         score: PhotoScoring.composite(out.metrics),
-                                         featurePrint: PhotoAnalyzer.featureVector(out.featurePrint)))
+                var updated = asset
+                updated.qualityScore = PhotoScoring.composite(out.metrics)
+                updated.featurePrint = PhotoAnalyzer.featureVector(out.featurePrint)
+                updated.focalPoint = out.focalPoint
+                updated.aestheticScore = out.metrics.aesthetic
+                updated.faceQuality = out.metrics.faceQuality
+                updated.analysisVersion = PhotoAnalyzer.analysisVersion
+                refreshed.append(updated)
+                analyzed.append(Analyzed(asset: updated, score: updated.qualityScore!,
+                                         featurePrint: updated.featurePrint))
             } else {
-                analyzed.append(Analyzed(asset: asset, score: 0.5, featurePrint: nil))
+                analyzed.append(Analyzed(asset: asset, score: asset.qualityScore ?? 0.5,
+                                         featurePrint: asset.featurePrint))
             }
         }
 
-        var dropped: [(assetID: UUID, reason: String)] = []
+        var dropped: [DroppedPhoto] = []
 
         // De-duplicate (keep best per burst).
         let dedupe = DuplicateGrouper.dedupe(
             count: analyzed.count,
             score: { analyzed[$0].score },
+            tiebreak: { analyzed[$0].asset.faceQuality ?? 0 },
             distance: { PhotoAnalyzer.vectorDistance(analyzed[$0].featurePrint, analyzed[$1].featurePrint) },
             threshold: options.duplicateDistanceThreshold
         )
+        var survivors = dedupe.kept
         for d in dedupe.dropped {
-            dropped.append((analyzed[d.index].asset.id, "Duplicate of a better shot"))
+            if forcedIncludes.contains(analyzed[d.index].asset.id) {
+                survivors.append(d.index)
+                continue
+            }
+            let kept = analyzed[d.keptRepresentative].asset
+            dropped.append(DroppedPhoto(assetID: analyzed[d.index].asset.id,
+                                        reason: "Similar to \(kept.originalFileName), which scored higher",
+                                        duplicateOf: kept.id))
         }
 
         // Quality gate on the kept set.
         var keepers: [Analyzed] = []
-        for idx in dedupe.kept {
+        for idx in survivors.sorted() {
             let a = analyzed[idx]
-            if a.score < options.minQualityScore {
-                dropped.append((a.asset.id, String(format: "Low quality (%.0f%%)", a.score * 100)))
+            if a.score < options.minQualityScore, !forcedIncludes.contains(a.asset.id) {
+                dropped.append(DroppedPhoto(assetID: a.asset.id,
+                                            reason: String(format: "Low quality (%.0f%%)", a.score * 100)))
             } else {
                 keepers.append(a)
             }
@@ -124,7 +161,8 @@ final class AutoBuildService {
             }
         }
 
-        return AutoBuildSuggestion(plannedSpreads: spreads, selected: selected, dropped: dropped)
+        return AutoBuildSuggestion(plannedSpreads: spreads, selected: selected, dropped: dropped,
+                                   refreshedAssets: refreshed)
     }
 
     /// Builds the scene list per the chosen sort order. `.date` groups photos into

@@ -65,6 +65,13 @@ struct BookSetupInspector: View {
         )
     }
 
+    private var spacingBinding: Binding<PageSpacing> {
+        Binding(
+            get: { document.project.spacing },
+            set: { newValue in editor.perform("Change Page Spacing") { document.project.pageSpacing = newValue } }
+        )
+    }
+
     // MARK: - Body
 
     var body: some View {
@@ -88,6 +95,19 @@ struct BookSetupInspector: View {
                         Text(paper.displayName).tag(paper)
                     }
                 }
+            }
+
+            // ----- Layout -----
+            Section {
+                Picker("Spacing", selection: spacingBinding) {
+                    ForEach(PageSpacing.allCases, id: \.self) { Text($0.title).tag($0) }
+                }
+                .pickerStyle(.segmented)
+            } header: {
+                Text("Layout")
+            } footer: {
+                Text("White space around and between photos on every page. Full-bleed photos are unaffected.")
+                    .font(.caption).foregroundStyle(.secondary)
             }
 
             // ----- Page Count -----

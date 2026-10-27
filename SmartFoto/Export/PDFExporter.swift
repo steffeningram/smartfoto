@@ -572,7 +572,7 @@ enum PDFExporter {
                 let asset   = assetMap[assetID]
             else { continue }
 
-            let normRect = page.normalizedSlotRect(frame.slotIndex)
+            let normRect = page.normalizedSlotRect(frame.slotIndex, spacing: document.project.spacing)
                 ?? CGRect(x: 0, y: 0, width: 1, height: 1)
 
             var frameRect = CanvasGeometry.frame(for: normRect, in: contentBounds)

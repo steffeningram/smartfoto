@@ -41,7 +41,8 @@ struct PagePreviewView: View {
     }
 
     private func normalizedRect(for frame: PhotoFrame) -> CGRect {
-        page.normalizedSlotRect(frame.slotIndex) ?? CGRect(x: 0, y: 0, width: 1, height: 1)
+        page.normalizedSlotRect(frame.slotIndex, spacing: document.project.spacing)
+            ?? CGRect(x: 0, y: 0, width: 1, height: 1)
     }
 
     @ViewBuilder

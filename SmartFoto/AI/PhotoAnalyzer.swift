@@ -2,12 +2,26 @@ import Foundation
 import CoreGraphics
 import ImageIO
 import Vision
+import Accelerate
 
 /// On-device photo analysis. Turns a `CGImage` into `PhotoMetrics` (sharpness,
 /// faces, saliency, megapixels) plus a `VNFeaturePrintObservation` used later
 /// for duplicate detection. All requests run synchronously on the calling
 /// (background) thread via a single `VNImageRequestHandler`.
 struct PhotoAnalyzer {
+
+    /// Bumped whenever analysis changes in a way worth re-running on photos
+    /// analysed earlier. 2: aesthetics score + face capture quality.
+    static let analysisVersion = 2
+
+    /// What import persists on an `Asset`.
+    struct ImportAnalysis {
+        var score: Double
+        var featurePrint: [Float]?
+        var focalPoint: CGPoint?
+        var aestheticScore: Double?
+        var faceQuality: Double?
+    }
 
     struct Output {
         let metrics: PhotoMetrics
@@ -25,9 +39,38 @@ struct PhotoAnalyzer {
         let saliencyRequest = VNGenerateAttentionBasedSaliencyImageRequest()
         let featureRequest = VNGenerateImageFeaturePrintRequest()
 
-        try? handler.perform([faceRequest, saliencyRequest, featureRequest])
+        var requests: [VNRequest] = [faceRequest, saliencyRequest, featureRequest]
+        var aestheticsRequest: VNRequest?
+        if #available(macOS 15.0, *) {
+            let request = VNCalculateImageAestheticsScoresRequest()
+            requests.append(request)
+            aestheticsRequest = request
+        }
+        try? handler.perform(requests)
 
         let faces = faceRequest.results ?? []
+
+        // Rate the faces already found (eyes closed, blur, …).
+        var faceQuality: Double?
+        if !faces.isEmpty {
+            let qualityRequest = VNDetectFaceCaptureQualityRequest()
+            qualityRequest.inputFaceObservations = faces
+            try? handler.perform([qualityRequest])
+            var weighted = 0.0, area = 0.0
+            for face in qualityRequest.results ?? [] {
+                guard let q = face.faceCaptureQuality else { continue }
+                let a = Double(face.boundingBox.width * face.boundingBox.height)
+                weighted += Double(q) * a
+                area += a
+            }
+            if area > 0 { faceQuality = weighted / area }
+        }
+
+        var aesthetic: Double?
+        if #available(macOS 15.0, *),
+           let obs = (aestheticsRequest as? VNCalculateImageAestheticsScoresRequest)?.results?.first {
+            aesthetic = Double(obs.overallScore)
+        }
         let faceArea = faces.reduce(0.0) { $0 + Double($1.boundingBox.width * $1.boundingBox.height) }
 
         var saliencyCoverage = 0.0
@@ -69,7 +112,9 @@ struct PhotoAnalyzer {
             faceCount: faces.count,
             faceAreaFraction: min(1.0, faceArea),
             saliencyCoverage: saliencyCoverage,
-            megapixels: megapixels
+            megapixels: megapixels,
+            aesthetic: aesthetic,
+            faceQuality: faceQuality
         )
         return Output(metrics: metrics, featurePrint: featurePrint, focalPoint: focalPoint)
     }
@@ -101,12 +146,7 @@ struct PhotoAnalyzer {
     /// either vector is missing or their lengths differ, so such items never merge.
     static func vectorDistance(_ a: [Float]?, _ b: [Float]?) -> Float {
         guard let a, let b, a.count == b.count, !a.isEmpty else { return .greatestFiniteMagnitude }
-        var sum: Float = 0
-        for i in a.indices {
-            let delta = a[i] - b[i]
-            sum += delta * delta
-        }
-        return sum.squareRoot()
+        return vDSP.distanceSquared(a, b).squareRoot()
     }
 
     /// Convenience for the importer: decodes image bytes and returns the
@@ -115,14 +155,17 @@ struct PhotoAnalyzer {
     /// (and nil vector/focal-point) — not zero — so the asset still clears the
     /// auto-build quality gate and is placed rather than being dropped as "low
     /// quality". The photo is never silently dropped.
-    func analyzeForImport(imageData: Data, pixelWidth: Int, pixelHeight: Int)
-        -> (score: Double, featurePrint: [Float]?, focalPoint: CGPoint?) {
+    func analyzeForImport(imageData: Data, pixelWidth: Int, pixelHeight: Int) -> ImportAnalysis {
         guard let src = CGImageSourceCreateWithData(imageData as CFData, nil),
               let cg = CGImageSourceCreateImageAtIndex(src, 0, nil) else {
-            return (0.5, nil, nil)
+            return ImportAnalysis(score: 0.5)
         }
         let out = analyze(cgImage: cg, pixelWidth: pixelWidth, pixelHeight: pixelHeight)
-        return (PhotoScoring.composite(out.metrics), Self.featureVector(out.featurePrint), out.focalPoint)
+        return ImportAnalysis(score: PhotoScoring.composite(out.metrics),
+                              featurePrint: Self.featureVector(out.featurePrint),
+                              focalPoint: out.focalPoint,
+                              aestheticScore: out.metrics.aesthetic,
+                              faceQuality: out.metrics.faceQuality)
     }
 
     /// Downsamples to a small grayscale buffer and runs `SharpnessScorer`.
