@@ -80,21 +80,21 @@ Measured with the app's own analysis/planner code on real folders: `~/Downloads/
 ---
 
 ### Task 1: Complete-linkage duplicate grouping + named levels
-- [ ] Test: chain a–b–c where d(a,b), d(b,c) are below the threshold and d(a,c) is above it ⇒ two groups, not one.
-- [ ] Test: the dropped item's `keptRepresentative` is a member of its own group.
-- [ ] `DuplicateGrouper.dedupe`: collect sub-threshold pairs, sort ascending, and merge two groups only if every cross pair is below the threshold. The representative is the best score (with a tiebreak closure).
-- [ ] `DuplicateSensitivity` enum (off/exact/near/similar → threshold). The settings sheet uses a segmented picker.
-- [ ] Drop reason: "Similar to <kept file name>" (keep the kept id on the suggestion).
+- [x] Test: chain a–b–c where d(a,b), d(b,c) are below the threshold and d(a,c) is above it ⇒ two groups, not one.
+- [x] Test: the dropped item's `keptRepresentative` is a member of its own group.
+- [x] `DuplicateGrouper.dedupe`: collect sub-threshold pairs, sort ascending, and merge two groups only if every cross pair is below the threshold. The representative is the best score (with a tiebreak closure).
+- [x] `DuplicateSensitivity` enum (off/exact/near/similar → threshold). The settings sheet uses a segmented picker.
+- [x] Drop reason: "Similar to <kept file name>" (keep the kept id on the suggestion).
 
 ### Task 2: Analysis v2 (aesthetics + face quality)
-- [ ] `Asset` gains `aestheticScore: Double?`, `faceQuality: Double?`, `analysisVersion: Int?`. Codable round-trip test, plus an old-JSON decode test.
-- [ ] `PhotoMetrics` gains optional `aesthetic`. `PhotoScoring.composite` v2 with tests (aesthetic dominates ordering when present; v1 unchanged when absent).
-- [ ] `PhotoAnalyzer.analyze` runs aesthetics (`#available(macOS 15)`) and face capture quality in the same handler.
-- [ ] Importer persists the new fields with `analysisVersion = 2`.
-- [ ] `AutoBuildService` re-analyses assets with `analysisVersion < 2` from thumbnails and returns the refreshed analysis on the suggestion. `applyAutoBuild` writes it inside the same undo step.
+- [x] `Asset` gains `aestheticScore: Double?`, `faceQuality: Double?`, `analysisVersion: Int?`. Codable round-trip test, plus an old-JSON decode test.
+- [x] `PhotoMetrics` gains optional `aesthetic`. `PhotoScoring.composite` v2 with tests (aesthetic dominates ordering when present; v1 unchanged when absent).
+- [x] `PhotoAnalyzer.analyze` runs aesthetics (`#available(macOS 15)`) and face capture quality in the same handler.
+- [x] Importer persists the new fields with `analysisVersion = 2`.
+- [x] `AutoBuildService` re-analyses assets with `analysisVersion < 2` from thumbnails and returns the refreshed analysis on the suggestion. `applyAutoBuild` writes it inside the same undo step.
 
 ### Task 3: Planner v2
-- [ ] Tests (each first fails on today's code):
+- [x] Tests (each first fails on today's code):
   - The target is hit exactly when feasible, across several scenes with odd sizes.
   - No blank page before the last photo page.
   - Target mode mixes ≥3 sizes for a 60-photo scene with sizes 1–4.
@@ -102,25 +102,66 @@ Measured with the app's own analysis/planner code on real folders: `~/Downloads/
   - No two consecutive equal-count pages share a template when an alternative exists.
   - Book order is preserved.
   - An infeasible target is clamped to the minimum feasible count.
-- [ ] `AutoLayoutPlanner.feasiblePageRange(photoCount:allowedSizes:)`.
-- [ ] Budget allocation (largest remainder, even preference), `sceneLayout` (heroes + varied sizes), continuous pagination, template rotation.
-- [ ] Re-measure on the real sets (target 60/80/200) and record the results here.
+- [x] `AutoLayoutPlanner.feasiblePageRange(photoCount:allowedSizes:)`.
+- [x] Budget allocation (largest remainder, even preference), `sceneLayout` (heroes + varied sizes), continuous pagination, template rotation.
+- [x] Re-measure on the real sets (target 60/80/200) and record the results here.
 
 ### Task 4: Best photo on the cover
-- [ ] Test: an empty front cover gets the highest-scored photo with a smart crop. A non-empty cover is untouched. The option off ⇒ untouched.
-- [ ] `AutoLayoutOptions.fillCover` (default true), implemented in `plan`.
+- [x] Test: an empty front cover gets the highest-scored photo with a smart crop. A non-empty cover is untouched. The option off ⇒ untouched.
+- [x] `AutoLayoutOptions.fillCover` (default true), implemented in `plan`.
 
 ### Task 5: Layout settings sheet
-- [ ] `AutoBuildPreferences` (Codable, tolerant decode) on `BookProject`, with tests.
-- [ ] The sheet seeds from the saved preferences and saves them on Build (inside the Auto Build undo step).
+- [x] `AutoBuildPreferences` (Codable, tolerant decode) on `BookProject`, with tests.
+- [x] The sheet seeds from the saved preferences and saves them on Build (inside the Auto Build undo step).
   - It shows the feasible range, clamps the target, and has the named duplicate levels and the hero/cover toggles.
 
 ### Task 6: Review sheet — kept counterpart + include anyway
-- [ ] `AutoBuildService.buildSuggestion(…, forcedIncludes:)`. Test: a forced duplicate or low-quality photo is placed.
-- [ ] The review sheet shows the kept counterpart thumbnail, has "Include" toggles, and "Build Book" re-plans when any are ticked.
+- [x] `AutoBuildService.buildSuggestion(…, forcedIncludes:)`. Test: a forced duplicate or low-quality photo is placed.
+- [x] The review sheet shows the kept counterpart thumbnail, has "Include" toggles, and "Build Book" re-plans when any are ticked.
 
-### Task 7 (stretch): Book spacing presets
-- [ ] Decide after Tasks 1–6.
+### Task 7: Book spacing presets
+- [x] Decided to do it, with no migration needed. The inset rules are deterministic (page edge gets the margin, interior edge gets half the gutter; full bleed stays at 0/1), so stored rects are re-spaced when they are used.
+- [x] `PageSpacing` (Tight / Normal / Airy) on `BookProject.pageSpacing` (`nil` = Normal). `Page.normalizedSlotRect(_:spacing:)` takes a **required** spacing, so every call site (canvas, previews, preflight, export, planner crops) must pass the book's.
+- [x] Inspector "Layout" section (undoable). Tests: every template stays on the page without overlaps at every spacing, and the photo's position on the exported PDF matches the airy margin.
 
-## Results
-(filled in after execution)
+## Results (2026-10-27)
+
+All seven tasks are done on `feat/smarter-auto-build`. The full suite passes: **250/250** via the Xcode MCP.
+
+**Duplicates** (wedding set, 593 photos; Lesley, 350):
+
+| level | kept (wedding) | largest group | kept (Lesley) |
+|---|---|---|---|
+| Off | 593 | 1 | 350 |
+| Repeats (0.25) | 585 | 2 | 348 |
+| Near-repeats (0.35, default) | 567 | 3 | 335 |
+| Similar shots (0.45) | 529 | 4 | 307 |
+
+The old slider maximum merged 208 photos into one group. Measuring all 175k pairs now takes 0.01 s (vDSP), so the settings preview is instant.
+
+**Quality:**
+- The wedding set's five best detail shots, which were ranked worst (1–5 of 593), now rank 8–56.
+- Motion-blurred frames sink to the bottom.
+- 0 of 593 curated wedding photos fall under the gate; in the consumer set, 2 of 350 do (a floor shot and a dark silhouette). Both are listed, and they can be included from the review.
+
+**Planner** (same real sets and settings as the evidence table):
+
+| set / settings | pages (before → after) | blank pages | same template as previous page |
+|---|---|---|---|
+| wedding, 1–4, target 200 | 202 → **200** | 2 → **0** | 194 → 34 |
+| wedding, 1–4,6,9, target 80 | 82 → **80** | 1 → **0** | 37 → 46¹ |
+| Lesley, 1–4,6,9,12, target 60 | 68 → **60** | 5 → **0** | 50 → 7 |
+| Lesley, 1–4, target 200 | 202 → **200** | 2 → **0** | 190 → 5 |
+
+¹ At an average of 7.4 photos per page most pages must be 9-ups. Those are procedural layouts that share one id but differ in shape.
+
+**UI:** both sheets were rendered against a real 150-photo book via Xcode previews; screenshots were checked. Two fixes came out of that: middle-truncated file names, and the page range rounding.
+
+**Not verified by hand:**
+- Clicking through Auto Build in the running app. The screen was asleep, and Accessibility-driven clicks aren't available; the sheets were rendered via previews instead.
+- The Inspector spacing control's look. Its geometry is covered by tests.
+
+**Follow-ups (not done):**
+- The template picker's thumbnails still draw at normal spacing.
+- Hero pages only apply in target mode (the legacy no-target path keeps its first-photo hero).
+- `isUtility` (screenshots/documents) is deliberately unused: it flags product/detail shots.
