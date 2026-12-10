@@ -75,10 +75,11 @@ struct AutoLayoutOptions: Equatable {
     var minQualityScore: Double = 0.25
     /// Capture-date gap (seconds) above which a new scene starts.
     var sceneGapSeconds: TimeInterval = 30 * 60
-    /// Feature-print distance below which two photos are treated as duplicates.
+    /// Feature-print distance below which a photo is left out as a repeat of a
+    /// better neighbouring shot (see `SimilarPhotos`); 0 keeps every photo.
     /// Calibrated for the Euclidean (L2) distance between Vision's L2-normalized
     /// image feature prints; revisit if the feature-print format changes.
-    var duplicateDistanceThreshold: Float = 0.35
+    var duplicateDistanceThreshold: Float = SimilarPhotos.default
     /// Give standout photos (well above their scene's typical score) a page
     /// of their own, when single-photo pages are allowed.
     var heroPages: Bool = true

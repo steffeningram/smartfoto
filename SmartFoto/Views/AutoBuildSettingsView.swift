@@ -18,7 +18,7 @@ struct AutoBuildSettingsView: View {
     @State private var targetPages: Double = 20
 
     // Live de-dup preview: pairs are measured once (off-main) when the sheet
-    // opens; switching levels only re-groups them.
+    // opens; moving the slider only re-groups them.
     @State private var candidatePairs: [DuplicateGrouper.Pair]?
     @State private var keptIndices: [Int] = []
 
@@ -78,11 +78,23 @@ struct AutoBuildSettingsView: View {
                 }
             }
 
-            section("Skip duplicates",
-                    caption: "\(prefs.duplicates.explanation) Keeps \(candidatePairs == nil ? "…" : "\(keptCount)") of \(assets.count) photos.") {
-                Picker("Skip duplicates", selection: $prefs.duplicates) {
-                    ForEach(DuplicateSensitivity.allCases, id: \.self) { Text($0.title).tag($0) }
-                }.pickerStyle(.segmented).labelsHidden()
+            section("Photos: \(candidatePairs == nil ? "…" : "\(keptCount)") of \(assets.count)",
+                    caption: similarCaption) {
+                Toggle("Leave out similar shots", isOn: Binding(
+                    get: { prefs.similarPhotos > 0 },
+                    set: { prefs.similarPhotos = $0 ? SimilarPhotos.default : 0 }))
+                if prefs.similarPhotos > 0 {
+                    Slider(value: Binding(get: { Double(prefs.similarPhotos) },
+                                          set: { prefs.similarPhotos = Float($0) }),
+                           in: Double(SimilarPhotos.range.lowerBound)...Double(SimilarPhotos.range.upperBound)) {
+                        Text("Similar shots")
+                    } minimumValueLabel: {
+                        Text("Only repeats").font(.caption)
+                    } maximumValueLabel: {
+                        Text("Fewer photos").font(.caption)
+                    }
+                    .labelsHidden()
+                }
             }
 
             VStack(alignment: .leading, spacing: 6) {
@@ -117,7 +129,7 @@ struct AutoBuildSettingsView: View {
             targetPages = Double(clamped(suggested))
             measurePairs()
         }
-        .onChange(of: prefs.duplicates) { _, _ in recomputeKept() }
+        .onChange(of: prefs.similarPhotos) { _, _ in recomputeKept() }
         .onChange(of: pageRange) { _, _ in targetPages = Double(clamped(Int(targetPages))) }
     }
 
@@ -127,10 +139,17 @@ struct AutoBuildSettingsView: View {
         return p
     }
 
+    private var similarCaption: String {
+        let left = assets.count - keptCount
+        let summary = candidatePairs == nil || prefs.similarPhotos == 0 ? ""
+            : " \(left) similar \(left == 1 ? "shot" : "shots") left out; each looks like a better one that stays."
+        return SimilarPhotos.explanation(prefs.similarPhotos) + summary
+    }
+
     private var pageCaption: String {
         let r = pageRange
         if minimumPagesNeeded > spec.maxPages() {
-            return "\(keptCount) photos need at least \(minimumPagesNeeded) pages at up to \(prefs.allowedPageSizes.max() ?? 1) per page, more than this book's \(spec.maxPages()). Allow more photos per page or skip more duplicates."
+            return "\(keptCount) photos need at least \(minimumPagesNeeded) pages at up to \(prefs.allowedPageSizes.max() ?? 1) per page, more than this book's \(spec.maxPages()). Allow more photos per page or leave out more similar shots."
         }
         if r.lowerBound == r.upperBound {
             return "These photos fill exactly \(r.lowerBound) pages at the chosen sizes."
@@ -161,12 +180,14 @@ struct AutoBuildSettingsView: View {
     /// those close enough to matter at the loosest level.
     private func measurePairs() {
         let prints = assets.map { $0.featurePrint }
-        let maxThreshold = DuplicateSensitivity.allCases.map(\.threshold).max() ?? 0
+        let order = DuplicateGrouper.ShootingOrder(dates: assets.map(\.captureDate),
+                                                   names: assets.map(\.originalFileName))
         Task.detached(priority: .userInitiated) {
             let pairs = DuplicateGrouper.candidatePairs(
                 count: prints.count,
                 distance: { PhotoAnalyzer.vectorDistance(prints[$0], prints[$1]) },
-                below: maxThreshold)
+                order: order,
+                below: SimilarPhotos.range.upperBound)
             await MainActor.run {
                 candidatePairs = pairs
                 recomputeKept()
@@ -181,6 +202,6 @@ struct AutoBuildSettingsView: View {
         let faces = assets.map { $0.faceQuality ?? 0 }
         keptIndices = DuplicateGrouper.dedupe(count: assets.count, score: { scores[$0] },
                                               tiebreak: { faces[$0] }, pairs: pairs,
-                                              threshold: prefs.duplicates.threshold).kept
+                                              threshold: prefs.similarPhotos).kept
     }
 }

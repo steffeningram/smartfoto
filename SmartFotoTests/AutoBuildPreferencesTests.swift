@@ -7,7 +7,7 @@ final class AutoBuildPreferencesTests: XCTestCase {
         var prefs = AutoBuildPreferences()
         prefs.allowedPageSizes = [1, 4, 9]
         prefs.targetPageCount = 60
-        prefs.duplicates = .similar
+        prefs.similarPhotos = 0.6
         prefs.sortOrder = .quality
         prefs.heroPages = false
         prefs.fillCover = false
@@ -31,7 +31,7 @@ final class AutoBuildPreferencesTests: XCTestCase {
         let json = #"{"sortOrder":"shuffle","duplicates":"aggressive","allowedPageSizes":[0],"heroPages":false}"#
         let prefs = try JSONDecoder().decode(AutoBuildPreferences.self, from: Data(json.utf8))
         XCTAssertEqual(prefs.sortOrder, .date)
-        XCTAssertEqual(prefs.duplicates, .near)
+        XCTAssertEqual(prefs.similarPhotos, SimilarPhotos.default)
         XCTAssertEqual(prefs.allowedPageSizes, [1, 2, 3, 4])
         XCTAssertNil(prefs.targetPageCount)
         XCTAssertFalse(prefs.heroPages)
@@ -42,14 +42,28 @@ final class AutoBuildPreferencesTests: XCTestCase {
         var prefs = AutoBuildPreferences()
         prefs.allowedPageSizes = [9, 1, 4]
         prefs.targetPageCount = 40
-        prefs.duplicates = .exact
+        prefs.similarPhotos = 0.4
         prefs.heroPages = false
         let o = prefs.options()
         XCTAssertEqual(o.allowedPageSizes, [1, 4, 9])
         XCTAssertEqual(o.targetPageCount, 40)
-        XCTAssertEqual(o.duplicateDistanceThreshold, DuplicateSensitivity.exact.threshold)
+        XCTAssertEqual(o.duplicateDistanceThreshold, 0.4)
         XCTAssertFalse(o.heroPages)
         XCTAssertTrue(o.fillCover)
+    }
+
+    func testOlderLevelsMigrateToACutoff() throws {
+        for (level, cutoff) in [("off", Float(0)), ("exact", 0.40), ("near", 0.50), ("similar", 0.60)] {
+            let json = #"{"duplicates":"\#(level)"}"#
+            let prefs = try JSONDecoder().decode(AutoBuildPreferences.self, from: Data(json.utf8))
+            XCTAssertEqual(prefs.similarPhotos, cutoff, level)
+        }
+    }
+
+    func testOutOfRangeCutoffFallsBackToDefault() throws {
+        let json = #"{"similarPhotos":1.5}"#
+        let prefs = try JSONDecoder().decode(AutoBuildPreferences.self, from: Data(json.utf8))
+        XCTAssertEqual(prefs.similarPhotos, SimilarPhotos.default)
     }
 
     func testBookPageRangeSumsScenes() {

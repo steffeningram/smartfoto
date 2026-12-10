@@ -116,6 +116,8 @@ final class AutoBuildService {
             score: { analyzed[$0].score },
             tiebreak: { analyzed[$0].asset.faceQuality ?? 0 },
             distance: { PhotoAnalyzer.vectorDistance(analyzed[$0].featurePrint, analyzed[$1].featurePrint) },
+            order: DuplicateGrouper.ShootingOrder(dates: analyzed.map(\.asset.captureDate),
+                                                  names: analyzed.map(\.asset.originalFileName)),
             threshold: options.duplicateDistanceThreshold
         )
         var survivors = dedupe.kept

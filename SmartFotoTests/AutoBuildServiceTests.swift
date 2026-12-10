@@ -63,4 +63,24 @@ final class AutoBuildServiceTests: XCTestCase {
         XCTAssertTrue(second.dropped.isEmpty)
         XCTAssertEqual(Set(second.selected), [a.id, b.id, poor.id])
     }
+
+    func test_onlyRepeatsFromTheSameMomentAreLeftOut() async {
+        // Prints 0.45 apart: a repeat when shot next to each other, a different
+        // photo when taken an hour later (with other shots in between).
+        let start = Date(timeIntervalSince1970: 1_700_000_000)
+        func shot(_ name: String, _ print: [Float], at seconds: TimeInterval, score: Double) -> Asset {
+            var a = asset(name, version: PhotoAnalyzer.analysisVersion, score: score)
+            a.featurePrint = print
+            a.captureDate = start.addingTimeInterval(seconds)
+            return a
+        }
+        let first = shot("burst1.jpg", [1, 0, 0], at: 0, score: 0.8)
+        let second = shot("burst2.jpg", [1, 0.45, 0], at: 5, score: 0.6)
+        let later = shot("later.jpg", [1, -0.45, 0], at: 3600, score: 0.6)
+
+        let suggestion = await AutoBuildService().buildSuggestion(for: document([first, second, later]))
+        XCTAssertEqual(suggestion.dropped.map(\.assetID), [second.id])
+        XCTAssertEqual(suggestion.dropped.first?.duplicateOf, first.id)
+        XCTAssertTrue(suggestion.selected.contains(later.id))
+    }
 }

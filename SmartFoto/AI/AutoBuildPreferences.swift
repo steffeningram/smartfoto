@@ -9,7 +9,8 @@ struct AutoBuildPreferences: Codable, Equatable {
     var allowedPageSizes: [Int] = [1, 2, 3, 4]
     /// Interior pages to aim for; `nil` → suggested from the photo count.
     var targetPageCount: Int? = nil
-    var duplicates: DuplicateSensitivity = .default
+    /// How alike photos must be to leave one out (see `SimilarPhotos`); 0 keeps all.
+    var similarPhotos: Float = SimilarPhotos.default
     var sortOrder: BookSortOrder = .date
     /// Standout photos get a page of their own.
     var heroPages: Bool = true
@@ -19,7 +20,19 @@ struct AutoBuildPreferences: Codable, Equatable {
     init() {}
 
     private enum CodingKeys: String, CodingKey {
-        case allowedPageSizes, targetPageCount, duplicates, sortOrder, heroPages, fillCover
+        case allowedPageSizes, targetPageCount, similarPhotos, sortOrder, heroPages, fillCover
+        /// Named level saved by older builds; read for migration only.
+        case duplicates
+    }
+
+    func encode(to encoder: Encoder) throws {
+        var c = encoder.container(keyedBy: CodingKeys.self)
+        try c.encode(allowedPageSizes, forKey: .allowedPageSizes)
+        try c.encodeIfPresent(targetPageCount, forKey: .targetPageCount)
+        try c.encode(similarPhotos, forKey: .similarPhotos)
+        try c.encode(sortOrder, forKey: .sortOrder)
+        try c.encode(heroPages, forKey: .heroPages)
+        try c.encode(fillCover, forKey: .fillCover)
     }
 
     init(from decoder: Decoder) throws {
@@ -29,8 +42,11 @@ struct AutoBuildPreferences: Codable, Equatable {
         allowedPageSizes = sizes.map { $0.filter { $0 >= 1 } }.flatMap { $0.isEmpty ? nil : $0 }
             ?? defaults.allowedPageSizes
         targetPageCount = (try? c.decodeIfPresent(Int.self, forKey: .targetPageCount)) ?? nil
-        duplicates = ((try? c.decodeIfPresent(String.self, forKey: .duplicates)) ?? nil)
-            .flatMap(DuplicateSensitivity.init(rawValue:)) ?? defaults.duplicates
+        let saved = ((try? c.decodeIfPresent(Float.self, forKey: .similarPhotos)) ?? nil)
+            .flatMap { $0 == 0 || SimilarPhotos.range.contains($0) ? $0 : nil }
+        let legacy = ((try? c.decodeIfPresent(String.self, forKey: .duplicates)) ?? nil)
+            .flatMap(SimilarPhotos.legacyThreshold)
+        similarPhotos = saved ?? legacy ?? defaults.similarPhotos
         sortOrder = ((try? c.decodeIfPresent(String.self, forKey: .sortOrder)) ?? nil)
             .flatMap(BookSortOrder.init(rawValue:)) ?? defaults.sortOrder
         heroPages = ((try? c.decodeIfPresent(Bool.self, forKey: .heroPages)) ?? nil) ?? defaults.heroPages
@@ -42,7 +58,7 @@ struct AutoBuildPreferences: Codable, Equatable {
         var o = base
         o.allowedPageSizes = allowedPageSizes.sorted()
         o.targetPageCount = targetPageCount
-        o.duplicateDistanceThreshold = duplicates.threshold
+        o.duplicateDistanceThreshold = similarPhotos
         o.sortOrder = sortOrder
         o.heroPages = heroPages
         o.fillCover = fillCover
