@@ -25,7 +25,7 @@ trap 'rm -f "$log"' EXIT
 for attempt in 1 2 3; do
     # Print only errors, failing tests and the final summary.
     xcodebuild "${args[@]}" test 2>&1 | tee "$log" \
-        | grep -E 'error:|Test Case .* failed|\*\* TEST' | grep -vE '\[Connection\]|iOSSimulator:'
+        | grep -E 'error:|Test Case .* failed|\*\* TEST' | grep -vE '\[Connection\]|iOSSimulator:|Code=4097'
     status=${PIPESTATUS[0]}
     grep -E 'Executed [0-9]+ test' "$log" | tail -1
     [ "$status" -eq 0 ] && exit 0

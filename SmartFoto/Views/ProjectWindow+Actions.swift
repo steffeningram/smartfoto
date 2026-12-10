@@ -168,9 +168,14 @@ extension ProjectWindow {
                 }
             }
 
+            // Hand immutable copies to the main queue (the vars above are
+            // captured by reference otherwise).
+            let failureMessage = failure
+            let coverResultURL = producedCoverURL
+            let coverStatus = coverNote
             DispatchQueue.main.async {
                 isExporting = false
-                if let failure {
+                if let failure = failureMessage {
                     setStatus("Interior export failed: \(failure)")
                     let alert = NSAlert()
                     alert.messageText     = "Interior Export Failed"
@@ -179,10 +184,10 @@ extension ProjectWindow {
                     alert.runModal()
                     return
                 }
-                exportedCoverURL  = producedCoverURL
+                exportedCoverURL  = coverResultURL
                 exportedPDFURL    = pagesURL
                 showExportPreview = true
-                setStatus("Exported \(pagesURL.lastPathComponent).\(coverNote)")
+                setStatus("Exported \(pagesURL.lastPathComponent).\(coverStatus)")
             }
         }
     }

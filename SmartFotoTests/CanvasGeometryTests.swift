@@ -231,8 +231,8 @@ final class CanvasGeometryTests: XCTestCase {
         XCTAssertEqual(newCount, 4, "4-up grid should have 4 frames")
         XCTAssertEqual(carryForward[0] as? UUID, asset0, "Slot 0 should keep asset0")
         XCTAssertEqual(carryForward[1] as? UUID, asset1, "Slot 1 should keep asset1")
-        XCTAssertNil(carryForward[2], "Slot 2 should be empty (no carry-forward)")
-        XCTAssertNil(carryForward[3], "Slot 3 should be empty (no carry-forward)")
+        XCTAssertNil(carryForward[2] as Any?, "Slot 2 should be empty (no carry-forward)")
+        XCTAssertNil(carryForward[3] as Any?, "Slot 3 should be empty (no carry-forward)")
     }
 
     func testTemplateReflowTruncatesWhenNewHasFewerSlots() {
@@ -258,7 +258,7 @@ final class CanvasGeometryTests: XCTestCase {
 
         XCTAssertEqual(newCount, 1)
         XCTAssertEqual(carryForward[0] as? UUID, asset0, "Slot 0 kept after truncation")
-        XCTAssertNil(carryForward[1], "Slot 1 dropped (new template has only 1 frame)")
+        XCTAssertNil(carryForward[1] as Any?, "Slot 1 dropped (new template has only 1 frame)")
     }
 
     // MARK: - Helpers
@@ -286,7 +286,7 @@ final class CanvasGeometryTests: XCTestCase {
     private func assertRectsEqual(
         _ a: CGRect,
         _ b: CGRect,
-        file: StaticString = #file,
+        file: StaticString = #filePath,
         line: UInt = #line
     ) {
         XCTAssertEqual(a.origin.x, b.origin.x, accuracy: 0.001, file: file, line: line)

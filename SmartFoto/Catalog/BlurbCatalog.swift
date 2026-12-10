@@ -23,7 +23,7 @@ struct BlurbSize: Codable, Identifiable {
 /// Loads and vends Blurb book size specifications from the bundled JSON resource.
 ///
 /// Usage: `BlurbCatalog.shared.sizes` or `BlurbCatalog.shared.size(for:)`
-final class BlurbCatalog {
+final class BlurbCatalog: Sendable {
 
     // MARK: - Singleton
 
@@ -32,7 +32,7 @@ final class BlurbCatalog {
     // MARK: - Public Properties
 
     /// All available Blurb sizes, in the order they appear in `BlurbSizes.json`.
-    private(set) var sizes: [BlurbSize]
+    let sizes: [BlurbSize]
 
     // MARK: - Initialiser
 

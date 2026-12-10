@@ -21,7 +21,8 @@ import ImageIO
 /// an asset's bytes change — e.g. the photo is replaced and the document reopened —
 /// the lookup misses the stale entry and re-decodes, instead of returning the old
 /// image for the same `projectID:assetID`.
-final class AssetImageProvider {
+/// `@unchecked Sendable`: its only state is an `NSCache`, which is thread-safe.
+final class AssetImageProvider: @unchecked Sendable {
 
     // MARK: - Singleton
 

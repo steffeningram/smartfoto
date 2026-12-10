@@ -45,7 +45,9 @@ final class ScrollZoomNSView: NSView {
     var isActive = false
     var onZoom: ((CGFloat) -> Void)?
 
-    private var monitor: Any?
+    /// Touched only on the main actor, and in `deinit` once nothing else can
+    /// reach the view; `nonisolated(unsafe)` lets `deinit` read it.
+    nonisolated(unsafe) private var monitor: Any?
 
     override func viewDidMoveToWindow() {
         super.viewDidMoveToWindow()
@@ -88,5 +90,9 @@ final class ScrollZoomNSView: NSView {
     // Never intercept pointer events — clicks and drags go straight to SwiftUI.
     override func hitTest(_ point: NSPoint) -> NSView? { nil }
 
-    deinit { teardownMonitor() }
+    // `deinit` is not main-actor isolated, so it removes the monitor directly
+    // instead of calling the isolated `teardownMonitor()`.
+    deinit {
+        if let m = monitor { NSEvent.removeMonitor(m) }
+    }
 }
