@@ -1,0 +1,32 @@
+{
+  "model": "opus",
+  "permissions": {
+    "allow": [
+      "Bash(xcodegen *)",
+      "Bash(xcodebuild *)",
+      "Bash(scripts/test.sh)",
+      "Bash(scripts/test.sh *)",
+      "Bash(footprint *)",
+      "Bash(vmmap *)",
+      "Bash(heap *)",
+      "Bash(leaks *)",
+      "Bash(malloc_history *)",
+      "Bash(screencapture -x *)"
+    ]
+  },
+  "hooks": {
+    "PostToolUse": [
+      {
+        "matcher": "Write",
+        "hooks": [
+          {
+            "type": "command",
+            "command": "f=$(jq -r '.tool_input.file_path // empty'); case \"$f\" in \"$CLAUDE_PROJECT_DIR\"/*.swift) cd \"$CLAUDE_PROJECT_DIR\" && xcodegen generate --quiet ;; esac 2>/dev/null || true",
+            "timeout": 60,
+            "statusMessage": "Regenerating Xcode project"
+          }
+        ]
+      }
+    ]
+  }
+}

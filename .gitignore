@@ -12,3 +12,10 @@ build/
 DerivedData/
 *.xcuserstate
 *.xcuserdatad
+
+# Claude Code: personal notes and settings stay local
+CLAUDE.local.md
+.claude/settings.local.json
+
+# Memory-debugging output
+*.memgraph
