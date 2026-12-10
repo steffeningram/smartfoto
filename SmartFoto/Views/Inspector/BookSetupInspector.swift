@@ -2,10 +2,8 @@ import SwiftUI
 
 /// The detail column inspector that lets the user change the book's
 /// Blurb size, cover type, and paper type; and shows the current
-/// page count with a validity indicator.
-///
-/// // TODO: M5 — Export section will appear here with PDF/X export options
-/// // TODO: M4 — Add frame/text element inspector section when canvas selection is active
+/// page count with a validity indicator. The selected-photo controls live in
+/// `SelectedPhotoInspector`; export is driven from the window toolbar.
 struct BookSetupInspector: View {
 
     @Binding var document: SmartFotoDocument

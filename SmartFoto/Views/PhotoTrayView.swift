@@ -6,8 +6,7 @@ import UniformTypeIdentifiers
 ///
 /// Assets are shown as a grid of thumbnails. Thumbnail data is stored in
 /// `document.pendingThumbnailData` keyed by `Asset.thumbnailRelativePath`.
-///
-/// // TODO: M4 — assets will be droppable onto SpreadCanvasView frames
+/// Thumbnails drag onto canvas frames as `PhotoDragItem`s.
 struct PhotoTrayView: View {
 
     @Binding var document: SmartFotoDocument

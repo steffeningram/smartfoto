@@ -57,10 +57,7 @@ struct Page: Codable, Identifiable {
 
     // MARK: - Factory
 
-    /// Creates a blank page using the full-bleed layout template.
-    ///
-    /// // TODO: M4 - Canvas editing will populate frames from template layout
-    /// and support interactive drag/crop/reorder of PhotoFrames
+    /// Creates a blank page with one empty frame per slot of `templateID`.
     static func makeBlank(templateID: String = LayoutTemplate.fullBleedID) -> Page {
         let frameCount = LayoutTemplate.template(for: templateID)?.frameRects.count ?? 1
         let frames = (0 ..< frameCount).map { index in

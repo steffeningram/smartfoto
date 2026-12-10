@@ -9,10 +9,9 @@ import ImageIO
 //
 // ### Page ordering
 // Each interior Page becomes one PDF page (left-page then right-page for each
-// interior Spread). Cover spreads (Spread.isCover == true) are skipped; they
-// require separate spine-geometry handling.
-// TODO: M6 cover/spine PDF — cover spread needs spine-width calculation from
-// page count and paper type, and a different bleed geometry.
+// interior Spread). The cover spread (Spread.isCover == true) is not part of
+// this file: `exportCover` renders it to its own PDF using `CoverGeometry`
+// (back + spine + front, with wrap/flaps), as Blurb expects two uploads.
 //
 // ### Coordinate system — Y-FLIP CONVENTION
 //
@@ -67,7 +66,7 @@ enum PDFExportError: Error, LocalizedError, Equatable {
 
 /// Synchronous PDF/X-3 exporter. Call on a background thread for large books.
 ///
-/// v1 exports only interior pages (cover skipped — see TODO M6 above).
+/// `export` writes the interior pages; `exportCover` writes the cover.
 enum PDFExporter {
 
     // MARK: - Public API

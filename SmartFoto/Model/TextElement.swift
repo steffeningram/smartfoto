@@ -10,7 +10,8 @@ enum TextAlignmentValue: String, Codable, CaseIterable {
 
 /// A floating text box on a page, with position and style information.
 ///
-/// // TODO: M4 will make these interactive text frames on the canvas
+/// Rendered on the canvas and in export. There is no authoring UI: text editing is
+/// out of scope by decision (see ROADMAP.md).
 struct TextElement: Codable, Identifiable {
 
     // MARK: - Properties

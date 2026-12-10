@@ -1,127 +1,91 @@
 # SmartFoto
 
-A native macOS photo-book creation app focused on producing Blurb-ready books. Built with SwiftUI and a document-based architecture using `DocumentGroup` + `FileDocument`.
+A native macOS app for making photo books that are ready to upload to Blurb. Built with
+SwiftUI on a document-based architecture (`DocumentGroup` + `FileDocument`).
 
-SmartFoto lets you arrange your photos into beautifully designed photo books and export them in the exact format required by Blurb's print-on-demand service. You choose a Blurb book size, cover type, and paper stock; import your photos; lay them out on spreads using pre-built templates; and export a print-ready PDF/X file.
+You pick a Blurb size, cover type and paper; import photos; let **Auto Build** choose and
+lay them out (or place them by hand on layout templates); check print quality in a soft
+proof; and export the two PDF/X-3 files Blurb asks for: the interior pages and the cover.
 
-The interactive spread canvas (M4) and PDF/X-3 export (M5) are implemented. Remaining work is polish and cover/spine support (M6) plus the longer-term AI-assisted photo selection and auto-layout.
+All photo analysis runs on the Mac (Vision). Nothing is uploaded anywhere.
 
 ---
 
-## Build Instructions
+## What it does
 
-### Prerequisites
+| Area | What works today |
+|------|------------------|
+| Book setup | 7 Blurb formats (`Resources/BlurbSizes.json`), soft/hard/dust-jacket covers, paper types, page-count rules |
+| Import | ImageIO import with EXIF orientation, content-hash duplicate skipping, an alert that lists skipped files and why; photos are memory-mapped, not copied into RAM |
+| Photo analysis | Sharpness, faces and face quality, saliency/focal point, Vision aesthetics, feature prints. Runs at import and is stored on each `Asset` (`PhotoAnalyzer.analysisVersion`) |
+| Auto Build | Near-duplicate grouping, quality gate, chronological scenes, a page-budget planner with varied and hero layouts, smart crops, the best photo on an empty front cover, a review sheet where skipped photos can be brought back |
+| Editing | Spread canvas with drag and drop, pan/zoom crop, layout switching, book-wide page spacing, spread filmstrip, per-photo effective DPI, undo/redo for every edit |
+| Export | Soft proof (resolution and safe-margin checks), PDF/X-3 interior + cover PDFs with spine and wrap geometry, run in the background with progress; photos are embedded at 300 DPI print resolution |
+
+Open work and known caveats are in [`ROADMAP.md`](ROADMAP.md).
+
+---
+
+## Build and run
 
 | Tool | Version | Install |
 |------|---------|---------|
-| Xcode | 15 or later | Mac App Store |
-| macOS | 14 Sonoma or later | System Preferences |
+| Xcode | developed on 27.1 | Mac App Store |
+| macOS | 14 Sonoma or later (deployment target) | |
 | XcodeGen | 2.40+ | `brew install xcodegen` |
 
-### Steps
-
 ```bash
-# 1. Clone the repo
-git clone <repo-url>
-cd smartfoto
+xcodegen generate          # SmartFoto.xcodeproj is generated from project.yml (git-ignored)
+open SmartFoto.xcodeproj   # scheme "SmartFoto", destination "My Mac", ⌘R
 
-# 2. Generate the Xcode project from project.yml
-xcodegen generate
-
-# 3. Open the generated project in Xcode
-open SmartFoto.xcodeproj
-
-# 4. Select the "SmartFoto" scheme, choose "My Mac" as the run destination
-# 5. Press ⌘R to build and run
+scripts/test.sh            # full test suite (retries the known flaky test-host error)
+scripts/test.sh ExportTests  # one test class
 ```
 
-> The `.xcodeproj` is generated — do not commit it. It is listed in `.gitignore`.
+Rerun `xcodegen generate` after adding or removing any source file.
 
 ---
 
-## Current Status
-
-| Milestone | Status | Description |
-|-----------|--------|-------------|
-| M0 | Done | Repo setup, project.yml, XcodeGen skeleton |
-| M1 | Done | Core data model (BookProject, Spread, Page, Asset, …) |
-| M2 | Done | Blurb catalog (BlurbSizes.json, BlurbCatalog) |
-| M3 | Done | Document persistence (SmartFotoDocument, AssetImporter) |
-| M4 | Done | Interactive spread canvas (SpreadCanvasView, drag/drop, pan/zoom, templates, guides) |
-| M5 | Done | PDF/X-3 export for Blurb upload (PDFExporter, preflight, export UI) |
-| M6 | In progress | Cover/spine PDF + spine-width calc done; remaining: strict PDF/X XMP tag, async export, onboarding, notarized DMG |
-| AI | Future | AI-assisted photo selection and auto-layout |
-
----
-
-## Project Structure
+## Project structure
 
 ```
 smartfoto/
-├── project.yml                          XcodeGen project spec
+├── project.yml            XcodeGen spec (the .xcodeproj is generated)
+├── scripts/test.sh        xcodegen + xcodebuild test, with retry for flaky test-host errors
 ├── SmartFoto/
-│   ├── SmartFotoApp.swift               @main entry point (DocumentGroup)
-│   ├── Info.plist                       Bundle metadata + UTType declarations
-│   ├── Resources/
-│   │   └── BlurbSizes.json             Blurb format catalog (6 sizes)
-│   ├── Catalog/
-│   │   └── BlurbCatalog.swift          Singleton that loads BlurbSizes.json
-│   ├── Model/
-│   │   ├── BookProject.swift           Root Codable model (id, title, spec, spreads, assets)
-│   │   ├── BookSpec.swift              Blurb size/cover/paper spec + page-count validation
-│   │   ├── Spread.swift                Two-page spread (left + right Page)
-│   │   ├── Page.swift                  Single page (templateID, frames, texts, background)
-│   │   ├── LayoutTemplate.swift        Named frame-rect arrangements (CodableCGRect)
-│   │   ├── PhotoFrame.swift            Photo slot with asset reference + PhotoTransform
-│   │   ├── TextElement.swift           Floating text box (font, color, rect, alignment)
-│   │   ├── Asset.swift                 Imported photo metadata + DPI helper
-│   │   └── BackgroundFill.swift        Codable enum: .none | .color(hex:)
-│   ├── Store/
-│   │   ├── SmartFotoDocument.swift     FileDocument (.smartfoto package read/write)
-│   │   └── AssetImporter.swift         Imports images via ImageIO, generates thumbnails
-│   └── Views/
-│       ├── ProjectWindow.swift         NavigationSplitView shell (sidebar/content/detail)
-│       ├── PhotoTrayView.swift         Sidebar: asset grid + Import Photos button
-│       ├── SpreadListView.swift        Content: spread list with page-count badge
-│       ├── NewBookSheet.swift          Sheet: pick Blurb format and create book
-│       └── Inspector/
-│           └── BookSetupInspector.swift  Detail: size/cover/paper pickers + trim info
-└── SmartFotoTests/
-    └── ModelCodableTests.swift         Unit tests: Codable round-trips, DPI, catalog
+│   ├── SmartFotoApp.swift DocumentGroup entry point; Edit-menu undo/redo
+│   ├── Info.plist         Hand-maintained: declares the com.smartfoto.project UTType
+│   ├── Resources/         BlurbSizes.json (Blurb format catalog)
+│   ├── Catalog/           BlurbCatalog: loads the format catalog
+│   ├── Model/             Codable value types: BookProject, BookSpec, Spread, Page,
+│   │                      PhotoFrame, LayoutTemplate, Asset, PageSpacing, …
+│   ├── Store/             SmartFotoDocument (package read/write), AssetImporter,
+│   │                      DocumentEditor (snapshot undo/redo)
+│   ├── AI/                PhotoAnalyzer, PhotoScoring, DuplicateGrouper,
+│   │                      ChronologicalGrouper, AutoLayoutPlanner, SmartCrop,
+│   │                      AutoBuildService (pipeline orchestration)
+│   ├── Canvas/            SpreadCanvasView, FrameView, CanvasGeometry (crop maths
+│   │                      shared with export), AssetImageProvider
+│   ├── Export/            PDFExporter (interior + cover), CoverGeometry (spine/wrap),
+│   │                      ExportPreflight, PDFXConformance
+│   └── Views/             ProjectWindow and its panels, sheets and inspectors
+├── SmartFotoTests/        XCTest unit tests (model, geometry, AI, import, export, memory)
+└── docs/archive/          Finished implementation plans and design specs (history)
 ```
 
-### The `.smartfoto` Package Format
+### The `.smartfoto` package format
 
-A `.smartfoto` file is a macOS file package (directory bundle) with the
+A `.smartfoto` document is a macOS file package (a folder shown as one file) with the
 `com.smartfoto.project` UTI, conforming to `com.apple.package`:
 
 ```
 MyBook.smartfoto/
-  book.json          JSON-encoded BookProject (root model)
+  book.json                JSON-encoded BookProject (the whole model)
   Assets/
-    <uuid>.jpg       Full-resolution imported originals
+    <uuid>_<filename>      Full-resolution originals, as imported
   Thumbnails/
-    <uuid>.jpg       256-px JPEG thumbnails (used by the photo tray)
+    <uuid>_thumb.jpg       400-px JPEG thumbnails
 ```
 
----
-
-## Extension Points
-
-Remaining work for future milestones is marked with `// TODO: M6` comments in the
-source (e.g. cover/spine PDF in `PDFExporter`, async export off the main thread).
-
-Key areas to build next:
-
-- **Cover/spine PDF** (M6) — `PDFExporter` currently skips the cover spread; the
-  cover needs spine-width calculation from page count and paper caliper plus its
-  own bleed geometry.
-- **PDF/X strictness** (M6) — inject the `GTS_PDFXVersion` XMP tag in a
-  post-process so preflight tools report full PDF/X-3:2002 conformance rather than
-  "candidate" (see caveats in `PDFXConformance.swift`).
-- **Async export** (M6) — `PDFExporter.export` runs synchronously; move large books
-  off the main thread with progress reporting.
-- **`layFlat` paper type** — already defined in `PaperType`; add JSON entries to
-  `BlurbSizes.json` once Blurb confirms dimensions.
-- **AI assistance** (Future) — automatic photo selection and template auto-layout
-  from a photo timeline, the longer-term headline feature.
+Older documents must keep opening: new model fields are added as optionals (`nil` in old
+files) with a computed default, for example `BookProject.pageSpacing` / `spacing`.

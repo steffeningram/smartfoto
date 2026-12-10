@@ -40,8 +40,7 @@ struct PhotoFrame: Codable, Identifiable {
 ///
 /// All values are relative: scale is a multiplier (1.0 = fit), offsets are
 /// fractions of the frame dimension, rotation is in degrees clockwise.
-///
-/// // TODO: M4 canvas editing will use transform to drive GeometryEffect/CGAffineTransform
+/// `CanvasGeometry` turns it into the on-screen and exported crop.
 struct PhotoTransform: Codable, Equatable {
     /// Relative scale multiplier (1.0 = exact fit).
     var scale: Double
