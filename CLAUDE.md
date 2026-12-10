@@ -9,6 +9,8 @@
   independent tasks or a broad search.
 - When a plan has a decision point, pick the recommended option, state the reasoning in
   one line, and proceed.
+- Finished plans and specs live in `docs/archive/` as history. Where their headers ask for
+  `superpowers:subagent-driven-development` or other old workflows, this file wins.
 
 ## Build, Test & Run
 
