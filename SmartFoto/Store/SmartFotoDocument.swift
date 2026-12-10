@@ -64,14 +64,14 @@ struct SmartFotoDocument: FileDocument {
 
     /// Reads a `.smartfoto` package from disk.
     init(configuration: ReadConfiguration) throws {
-        guard let wrapper = configuration.file.fileWrappers else {
-            throw CocoaError(.fileReadCorruptFile)
-        }
+        try self.init(packageWrapper: configuration.file)
+    }
 
-        // Locate and decode book.json
-        guard
-            let bookWrapper = wrapper["book.json"],
-            let bookData = bookWrapper.regularFileContents
+    /// Reads a `.smartfoto` package from its directory `FileWrapper`. Photo data
+    /// comes from the wrappers' contents, which are memory-mapped from the file.
+    init(packageWrapper wrapper: FileWrapper) throws {
+        guard let children = wrapper.fileWrappers,
+              let bookData = children[Package.book]?.regularFileContents
         else {
             throw CocoaError(.fileReadCorruptFile)
         }
@@ -79,69 +79,85 @@ struct SmartFotoDocument: FileDocument {
         let decoder = JSONDecoder()
         decoder.dateDecodingStrategy = .iso8601
         self.project = try decoder.decode(BookProject.self, from: bookData)
+        self.pendingAssetData = Self.fileContents(of: children[Package.assets])
+        self.pendingThumbnailData = Self.fileContents(of: children[Package.thumbnails])
+    }
 
-        // Restore asset data blobs from Assets/ subdirectory
-        var assetData: [String: Data] = [:]
-        if let assetsWrapper = wrapper["Assets"],
-           let assetFiles = assetsWrapper.fileWrappers {
-            for (name, fw) in assetFiles {
-                if let data = fw.regularFileContents {
-                    assetData[name] = data
-                }
-            }
+    private static func fileContents(of directory: FileWrapper?) -> [String: Data] {
+        var result: [String: Data] = [:]
+        for (name, fw) in directory?.fileWrappers ?? [:] {
+            if let data = fw.regularFileContents { result[name] = data }
         }
-
-        // Restore thumbnail data blobs from Thumbnails/ subdirectory
-        var thumbData: [String: Data] = [:]
-        if let thumbsWrapper = wrapper["Thumbnails"],
-           let thumbFiles = thumbsWrapper.fileWrappers {
-            for (name, fw) in thumbFiles {
-                if let data = fw.regularFileContents {
-                    thumbData[name] = data
-                }
-            }
-        }
-
-        self.pendingAssetData = assetData
-        self.pendingThumbnailData = thumbData
+        return result
     }
 
     // MARK: - Write to disk
 
+    /// Package entry names.
+    private enum Package {
+        static let book = "book.json"
+        static let assets = "Assets"
+        static let thumbnails = "Thumbnails"
+    }
+
     /// Serialises the document to a `.smartfoto` package directory `FileWrapper`.
     func fileWrapper(configuration: WriteConfiguration) throws -> FileWrapper {
+        try packageWrapper(updating: configuration.existingFile)
+    }
+
+    /// Builds the package wrapper for a save.
+    ///
+    /// When `existing` (the wrapper from the last open or save) is given, it is
+    /// updated in place rather than rebuilt: `book.json` is replaced, photos that
+    /// are no longer in the document are removed, new ones are added, and every
+    /// other photo keeps its existing wrapper. On a safe save the system then
+    /// hard-links those unchanged files from the old package instead of copying
+    /// them, so saving a large book costs about the size of `book.json` plus
+    /// whatever was imported since the last save.
+    ///
+    /// This relies on photo files never changing content under the same name
+    /// (`AssetImporter` names each one with a fresh UUID).
+    func packageWrapper(updating existing: FileWrapper?) throws -> FileWrapper {
         let encoder = JSONEncoder()
         encoder.outputFormatting = [.prettyPrinted, .sortedKeys]
         encoder.dateEncodingStrategy = .iso8601
         let bookData = try encoder.encode(project)
 
-        // book.json
-        let bookWrapper = FileWrapper(regularFileWithContents: bookData)
-        bookWrapper.preferredFilename = "book.json"
+        let root = (existing?.isDirectory == true) ? existing! : FileWrapper(directoryWithFileWrappers: [:])
+        Self.replaceChild(named: Package.book, in: root,
+                          with: FileWrapper(regularFileWithContents: bookData))
+        Self.sync(directory: Package.assets, in: root, to: pendingAssetData)
+        Self.sync(directory: Package.thumbnails, in: root, to: pendingThumbnailData)
+        return root
+    }
 
-        // Assets/ subdirectory
-        let assetsDir = FileWrapper(directoryWithFileWrappers: [:])
-        assetsDir.preferredFilename = "Assets"
-        for (name, data) in pendingAssetData {
-            let fw = FileWrapper(regularFileWithContents: data)
-            fw.preferredFilename = name
-            assetsDir.addFileWrapper(fw)
+    /// Replaces (or adds) the child `name` of `directory`. An existing child must
+    /// be removed first: adding a second wrapper with the same name would make
+    /// `FileWrapper` invent a unique name for it.
+    private static func replaceChild(named name: String, in directory: FileWrapper, with child: FileWrapper) {
+        if let old = directory.fileWrappers?[name] { directory.removeFileWrapper(old) }
+        child.preferredFilename = name
+        directory.addFileWrapper(child)
+    }
+
+    /// Makes the subdirectory `name` of `root` hold exactly `files`, keeping the
+    /// wrappers of files that are already there.
+    private static func sync(directory name: String, in root: FileWrapper, to files: [String: Data]) {
+        let dir: FileWrapper
+        if let current = root.fileWrappers?[name], current.isDirectory {
+            dir = current
+        } else {
+            dir = FileWrapper(directoryWithFileWrappers: [:])
+            replaceChild(named: name, in: root, with: dir)
         }
-
-        // Thumbnails/ subdirectory
-        let thumbsDir = FileWrapper(directoryWithFileWrappers: [:])
-        thumbsDir.preferredFilename = "Thumbnails"
-        for (name, data) in pendingThumbnailData {
-            let fw = FileWrapper(regularFileWithContents: data)
-            fw.preferredFilename = name
-            thumbsDir.addFileWrapper(fw)
+        for (fileName, wrapper) in dir.fileWrappers ?? [:] where files[fileName] == nil {
+            dir.removeFileWrapper(wrapper)
         }
-
-        // Package directory
-        let rootWrapper = FileWrapper(directoryWithFileWrappers: [:])
-        rootWrapper.addFileWrapper(bookWrapper)
-        rootWrapper.addFileWrapper(assetsDir)
-        rootWrapper.addFileWrapper(thumbsDir)
-        return rootWrapper
+        let present = dir.fileWrappers ?? [:]
+        for (fileName, data) in files where present[fileName] == nil {
+            let fw = FileWrapper(regularFileWithContents: data)
+            fw.preferredFilename = fileName
+            dir.addFileWrapper(fw)
+        }
     }
 }
