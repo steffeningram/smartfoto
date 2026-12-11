@@ -42,7 +42,7 @@ Personal, machine-specific notes (photo-set paths) go in `CLAUDE.local.md` (git-
   tests that pin the numbers.
 
 ## Build and test
-Xcode 27.1 is selected (`xcode-select -p`), so plain `xcodebuild`/`xcrun` work. XcodeGen is
+Xcode is selected (`xcode-select -p`), so plain `xcodebuild`/`xcrun` work. XcodeGen is
 from Homebrew. `SmartFoto.xcodeproj` is generated from `project.yml` and git-ignored.
 
 Which tool for what:
